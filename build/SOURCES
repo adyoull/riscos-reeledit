@@ -9,3 +9,7 @@ riscos-ffmpeg-devkit-5.1.10-riscos23-net4.tgz 745ef1b44aeb6378290c83e66d000a617c
 riscos-mesa-devkit-20.3.5-17.tgz e0bea16a604265cde8d360055d2cb57dc38f4c7442954e599c393acd4c1395b8 https://github.com/adyoull/riscos-mesa/releases/download/v20.3.5-17/riscos-mesa-devkit-20.3.5-17.tgz
 # For the Linux tests only: FFmpeg 5.1.10, the version riscos-ffmpeg uses
 ffmpeg-5.1.10.tar.xz 208592f16306932ffced4ab8baff3fb9eb05430cf9f897e05308f4b2d35c4c24 https://github.com/adyoull/riscos-ffmpeg/releases/download/sources/ffmpeg-5.1.10.tar.xz
+# riscos-unixlib 5.0.3.12's library, newer than riscos-crossdev 1.14's UnixLib
+# 5.0.3.11 (its headers are the same): build/use-unixlib.sh puts it in a copy
+# of the toolchain
+libunixlib-5.0.3.12.a f8e76d36ce5495553153cb9e15c69084ad3938974288ababc34e90055226c6f4 https://github.com/adyoull/riscos-unixlib/releases/download/v5.0.3.12/libunixlib.a

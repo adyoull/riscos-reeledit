@@ -38,8 +38,10 @@ the RISC OS behaviour is an option, off by default.
 
 From 0.3-test55 ReelEdit is linked with riscos-unixlib 5.0.3.12 (5.0.3.11's
 thread, memory and socket fixes and faster string functions, with its
-data word aligned), in riscos-crossdev 1.13's toolchain (GCC 10.2), whose
-own UnixLib is 5.0.3.10. (0.3-test54 had 5.0.3.11.)
+data word aligned), in riscos-crossdev 1.14's toolchain (GCC 10.2), whose
+own UnixLib is 5.0.3.11 with the same headers. (0.3-test54 had 5.0.3.11
+on crossdev 1.13; test55, 5.0.3.12 on 1.13.) `build/fetch-sources.sh`
+fetches the library from riscos-unixlib's v5.0.3.12 release.
 `build/use-unixlib.sh` puts the release's `libunixlib.a` (and headers) in a
 copy of the toolchain, `out/toolchain`.
 
