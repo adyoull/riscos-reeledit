@@ -277,11 +277,13 @@ static void title_box(re_project *p, mlt_producer cut, const re_overlay *o, doub
     *w = 100.0 * iw / p->profile->width;
     *h = 100.0 * ih / p->profile->height;
     double most = 100 - 2 * MARGIN;
+    re_title t;
+    int roll = !re_title_get(cut, &t) && t.anim == RE_TITLE_ROLL; /* (end credits: as tall as they are) */
     if (*w > most) {
         *h *= most / *w;
         *w = most;
     }
-    if (*h > most) {
+    if (*h > most && !roll) {
         *w *= most / *h;
         *h = most;
     }
@@ -441,6 +443,47 @@ static void keyed_geometry(re_project *p, mlt_producer cut, const re_overlay *o,
     mlt_properties_set(tp, "geometry", g);
 }
 
+/* A rolled or slid title's composite geometry (title.h): its box (x, y, w,
+   h: % of the frame, where it rests) moving, its fades as an overlay's.
+   Rolled: from just below the frame to just above it, over its length.
+   Slid: from just off the frame's left to where it rests, in
+   RE_TITLE_SLIDE_S seconds (a third of its length at most), then still. */
+static void moved_geometry(re_project *p, const re_overlay *o, int anim, double x, double y, double w, double h,
+                           double op, mlt_properties tp)
+{
+    int L = o->length, fi = o->fade_in, fo = o->fade_out;
+    if (fi + fo > L)
+        fo = L - fi;
+    double fps = re_project_fps(p);
+    int slid = (int) (RE_TITLE_SLIDE_S * (fps > 0 ? fps : 25) + 0.5);
+    if (slid > L / 3)
+        slid = L / 3 > 1 ? L / 3 : 1;
+    int at[6] = {0, L - 1, fi, L - fo - 1, anim == RE_TITLE_SLIDE ? slid : 0, 0}, m = 5;
+    qsort(at, m, sizeof(int), by_int);
+    char g[512];
+    int len = 0, last = -1;
+    g[0] = 0;
+    for (int k = 0; k < m; k++) {
+        int f = at[k];
+        if (f <= last || f < 0 || f > L - 1)
+            continue;
+        double px = x, py = y;
+        if (anim == RE_TITLE_ROLL) /* (y from 100 to -h, straight) */
+            py = 100 + (-h - 100) * (L > 1 ? (double) f / (L - 1) : 1);
+        else if (f < slid)
+            px = -w + (x + w) * f / slid;
+        double fade = 1;
+        if (fi > 0 && f < fi)
+            fade = (double) f / fi;
+        if (fo > 0 && f > L - fo - 1)
+            fade = (double) (L - 1 - f) / fo;
+        len += snprintf(g + len, sizeof(g) - len, "%s%d=%g%%/%g%%:%g%%x%g%%:%g", len ? ";" : "", f, px, py, w, h,
+                        op * fade);
+        last = f;
+    }
+    mlt_properties_set(tp, "geometry", g);
+}
+
 /* Our transitions taken out of the tractor */
 static void drop_composites(re_project *p)
 {
@@ -514,6 +557,25 @@ void rp_fit_overlays(re_project *p)
         double op = (o.opacity < 0 ? 0 : o.opacity > 100 ? 100 : o.opacity) / 100.0;
         char rect[96], g[400];
         snprintf(rect, sizeof(rect), "%g%%/%g%%:%g%%x%g%%", x, y, w, h);
+        re_title tt;
+        int anim = RE_TITLE_STILL;
+        if (o.title) {
+            mlt_playlist_clip_info info;
+            info_of(p, i, &info, NULL);
+            if (!re_title_get(info.cut, &tt))
+                anim = tt.anim;
+        }
+        if (anim == RE_TITLE_ROLL || anim == RE_TITLE_SLIDE) { /* (moving: its geometry from moved()) */
+            moved_geometry(p, &o, anim, x, y, w, h, op, tp);
+            mlt_properties_set_int(tp, "fill", 1);
+            mlt_properties_set(tp, "halign", ha);
+            mlt_properties_set(tp, "valign", va);
+            mlt_properties_set_int(tp, "shotcut:reeledit_overlay", 1);
+            mlt_transition_set_in_and_out(t, o.start, o.start + o.length - 1);
+            mlt_field_plant_transition(field, t, p->v1_track, o.track == 3 ? p->v3_track : p->v2_track);
+            mlt_transition_close(t);
+            continue;
+        }
         /* (keyframes from the transition's in: faded from 0, to 0) */
         int L = o.length, fi = o.fade_in, fo = o.fade_out;
         if (fi + fo > L)

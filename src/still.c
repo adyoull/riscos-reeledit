@@ -346,6 +346,8 @@ static int get_frame(mlt_producer producer, mlt_frame_ptr frame, int index)
 {
     (void) index;
     still *s = mlt_properties_get_data(MLT_PRODUCER_PROPERTIES(producer), "_still", NULL);
+    if (s && s->maker && s->maker->at)
+        s->maker->at(producer, mlt_producer_position(producer));
     if (s)
         ensure(producer, s); /* (mlt_service_get_frame holds the producer's lock) */
     *frame = mlt_frame_init(MLT_PRODUCER_SERVICE(producer));

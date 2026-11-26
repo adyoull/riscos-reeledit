@@ -89,6 +89,7 @@ void re_test_crash(void);
 #define AUTOSAVE "<Choices$Write>.ReelEdit.Autosave" /* (the RISC OS name, as a file here) */
 char *re_test_savebox_name(void);
 char *re_test_title_line(int n);
+void re_test_title_settings(int *anim, int *place, char *preset, int size);
 char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
 char *re_test_marker_name(void);
@@ -4150,6 +4151,83 @@ static int script(int *b, int mask)
     case 5099:
         CHECK(re_test_pointer() == PTR_DEFAULT, "viewer: left: shape %d", re_test_pointer());
         re_project_overlay_remove(re_test_project(), mark);
+        next(5110);
+        return key_to(b, TL, 0x18D);
+    /* ---- the Title window's Preset (End credits: rolled, centred) and Moves; | for a new line; made ---- */
+    case 5110: { /* (the titles' track emptied, the playhead at the start: room for a title) */
+        if (nulls)
+            return 0;
+        re_overlay o;
+        for (int i = re_project_overlays(re_test_project()) - 1; i >= 0; i--)
+            if (!re_project_overlay(re_test_project(), i, &o) && o.track == 3)
+                re_project_overlay_remove(re_test_project(), i);
+        next(5118);
+        return key_to(b, TL, 0x1E); /* Home */
+    }
+    case 5118:
+        if (nulls)
+            return 0;
+        next(5111);
+        return key_to(b, TL, 't');
+    case 5111: {
+        if (nulls)
+            return 0;
+        CHECK(W[5].open, "T: no Title window");
+        strcpy(re_test_title_line(0), "Cast|Ann");
+        strcpy(re_test_title_line(1), "Crew|Bob");
+        mark = menus;
+        next(5112);
+        b[0] = W[5].box[0] + 600; b[1] = W[5].box[3] - 350; b[2] = 4; b[3] = TITLEW; b[4] = 20; /* Preset */
+        return 6;
+    }
+    case 5112:
+        CHECK(menus == mark + 1, "the Title window's Preset gave no menu");
+        next(5113);
+        b[0] = 2; b[1] = -1; /* End credits */
+        return 9;
+    case 5113: {
+        int anim, place;
+        char pr[32];
+        re_test_title_settings(&anim, &place, pr, sizeof(pr));
+        CHECK(anim == 2 && place == RE_PLACE_CENTRE && !strcmp(pr, "End credits"),
+              "Preset > End credits: moves %d, place %d, preset \"%s\"", anim, place, pr);
+        shot("39-title-presets");
+        mark = menus;
+        next(5114);
+        b[0] = W[5].box[0] + 200; b[1] = W[5].box[3] - 350; b[2] = 4; b[3] = TITLEW; b[4] = 18; /* Moves */
+        return 6;
+    }
+    case 5114:
+        CHECK(menus == mark + 1, "the Title window's Moves gave no menu");
+        next(5115);
+        b[0] = 1; b[1] = -1; /* Typed */
+        return 9;
+    case 5115: {
+        int anim, place;
+        char pr[32];
+        re_test_title_settings(&anim, &place, pr, sizeof(pr));
+        CHECK(anim == 1 && !strcmp(pr, "Custom"), "Moves > Typed: moves %d, preset \"%s\"", anim, pr);
+        mark = re_project_overlays(re_test_project());
+        next(5116);
+        b[0] = W[5].box[2] - 50; b[1] = W[5].box[1] + 50; b[2] = 4; b[3] = TITLEW; b[4] = 16; /* Create */
+        return 6;
+    }
+    case 5116: {
+        if (nulls)
+            return 0;
+        re_title t;
+        int i = re_test_ov_selected();
+        CHECK(re_project_overlays(re_test_project()) == mark + 1 && i >= 0 && !re_project_title(re_test_project(), i, &t)
+                  && t.anim == RE_TITLE_TYPE && !strcmp(t.text, "Cast\nAnn\nCrew\nBob"),
+              "a typed title made: %d overlays, \"%s\", moves %d", re_project_overlays(re_test_project()) - mark,
+              i >= 0 ? t.text : "", i >= 0 ? t.anim : -1);
+        next(5117);
+        return key_to(b, TL, 0x188); /* F8 */
+    }
+    case 5117:
+        if (nulls)
+            return 0;
+        CHECK(re_project_overlays(re_test_project()) == mark, "F8: the title still there");
         next(270);
         return key_to(b, TL, 0x18D);
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */

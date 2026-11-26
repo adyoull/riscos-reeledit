@@ -23,6 +23,9 @@ typedef struct
 {
     void (*key)(mlt_properties props, char *key, int size);
     int (*make)(mlt_properties props, uint8_t **rgba, int *width, int *height);
+    /* (NULL, or told the frame each is made for, before key: a picture that
+       changes as it plays, a typed title's) */
+    void (*at)(mlt_producer producer, mlt_position position);
 } re_still_maker;
 /* A producer of such a picture (its service named so: register it as a
    still kind too) */

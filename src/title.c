@@ -19,7 +19,11 @@
  *   bgcolour, pad       the box's colour (#00000000: none) and its margin
  *   halign     left, centre, right
  *   shotcut:reeledit_shadow   1: a shadow (not Shotcut's)
+ *   shotcut:reeledit_anim     how it moves: type, roll, slide (none: still)
  * It's a still picture (still.c), made again when any of these change.
+ * A typed title is made again each time another letter shows (still.c's
+ * at: _reeledit_shown); a rolled or slid one moves by its composite's
+ * geometry (overlay.c).
  *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
@@ -74,7 +78,23 @@ static void over(uint8_t *d, unsigned r, unsigned g, unsigned b, unsigned sa, un
     d[3] = (uint8_t) oa;
 }
 
+const char *const re_title_anims[RE_TITLE_ANIMS] = {"", "type", "roll", "slide"};
+
+int re_title_typed(const re_title *t, int frame, double fps)
+{
+    int letters = 0;
+    for (const char *c = t->text; *c; c++)
+        letters += *c != '\n';
+    int n = (int) (frame * RE_TITLE_CPS / (fps > 0 ? fps : 25)) + 1;
+    return frame < 0 ? 0 : n > letters ? letters : n;
+}
+
 int re_title_render(const re_title *t, int frame_height, uint8_t **rgba, int *width, int *height)
+{
+    return re_title_render_part(t, frame_height, -1, rgba, width, height);
+}
+
+int re_title_render_part(const re_title *t, int frame_height, int shown, uint8_t **rgba, int *width, int *height)
 {
     *rgba = NULL;
     int px = t->size * frame_height / 100;
@@ -84,7 +104,7 @@ int re_title_render(const re_title *t, int frame_height, uint8_t **rgba, int *wi
         px = 400;
     re_title_font_fn fn = font_fn ? font_fn : blocks;
     /* the lines' coverage */
-    enum { MAX_LINES = 16 };
+    enum { MAX_LINES = 48 }; /* (end credits: many) */
     uint8_t *m[MAX_LINES] = {0};
     int mw[MAX_LINES] = {0}, mh[MAX_LINES] = {0}, n = 0, w = 0, h = 0;
     const char *s = t->text;
@@ -95,6 +115,24 @@ int re_title_render(const re_title *t, int frame_height, uint8_t **rgba, int *wi
         snprintf(line, sizeof(line), "%.*s", len, s);
         if (fn(t->font, px, line, &m[n], &mw[n], &mh[n]) && blocks(t->font, px, line, &m[n], &mw[n], &mh[n]))
             break;
+        if (shown >= 0) { /* (typed: the letters not shown yet cleared, the line kept its width) */
+            int k = shown < len ? shown : len;
+            shown -= k;
+            if (k < len) {
+                uint8_t *pm = NULL;
+                int pw = 0, ph = 0;
+                if (k > 0) {
+                    char part[512];
+                    snprintf(part, sizeof(part), "%.*s", k, line);
+                    if (fn(t->font, px, part, &pm, &pw, &ph) && blocks(t->font, px, part, &pm, &pw, &ph))
+                        pw = mw[n];
+                    free(pm);
+                }
+                for (int r = 0; r < mh[n]; r++)
+                    for (int c = pw; c < mw[n]; c++)
+                        m[n][(size_t) r * mw[n] + c] = 0;
+            }
+        }
         if (mw[n] > w)
             w = mw[n];
         h += mh[n];
@@ -197,6 +235,10 @@ static void from(mlt_properties p, re_title *t, int *px)
                                                                 : RE_TITLE_PLAIN;
     const char *a = mlt_properties_get(p, "halign");
     t->align = a && !strcmp(a, "left") ? RE_TITLE_LEFT : a && !strcmp(a, "right") ? RE_TITLE_RIGHT : RE_TITLE_CENTRE;
+    const char *an = mlt_properties_get(p, "shotcut:reeledit_anim");
+    for (int i = 1; an && i < RE_TITLE_ANIMS; i++)
+        if (!strcmp(an, re_title_anims[i]))
+            t->anim = i;
 }
 
 static void key(mlt_properties p, char *k, int size)
@@ -204,7 +246,9 @@ static void key(mlt_properties p, char *k, int size)
     re_title t;
     int px;
     from(p, &t, &px);
-    snprintf(k, size, "%d|%s|%06x|%d|%d|%s", px, t.font, t.colour, t.style, t.align, t.text);
+    int shown = t.anim == RE_TITLE_TYPE && mlt_properties_get(p, "_reeledit_shown") ? mlt_properties_get_int(p, "_reeledit_shown")
+                                                                                 : -1;
+    snprintf(k, size, "%d|%s|%06x|%d|%d|%d|%s", px, t.font, t.colour, t.style, t.align, shown, t.text);
 }
 
 static int make(mlt_properties p, uint8_t **rgba, int *w, int *h)
@@ -213,10 +257,27 @@ static int make(mlt_properties p, uint8_t **rgba, int *w, int *h)
     int px;
     from(p, &t, &px);
     t.size = 100; /* (px is the size: rendered as % of a frame px high) */
-    return re_title_render(&t, px, rgba, w, h);
+    int shown = t.anim == RE_TITLE_TYPE && mlt_properties_get(p, "_reeledit_shown") ? mlt_properties_get_int(p, "_reeledit_shown")
+                                                                                 : -1;
+    return re_title_render_part(&t, px, shown, rgba, w, h);
 }
 
-static const re_still_maker MAKER = {key, make};
+/* A typed title: how many letters show at this frame (from its start) */
+static void at(mlt_producer producer, mlt_position position)
+{
+    mlt_properties pp = MLT_PRODUCER_PROPERTIES(producer);
+    const char *an = mlt_properties_get(pp, "shotcut:reeledit_anim");
+    if (!an || strcmp(an, re_title_anims[RE_TITLE_TYPE])) {
+        mlt_properties_clear(pp, "_reeledit_shown");
+        return;
+    }
+    re_title t;
+    int px;
+    from(pp, &t, &px);
+    mlt_properties_set_int(pp, "_reeledit_shown", re_title_typed(&t, (int) position, mlt_producer_get_fps(producer)));
+}
+
+static const re_still_maker MAKER = {key, make, at};
 
 static mlt_producer title_init(mlt_profile profile, mlt_service_type type, const char *id, char *arg)
 {
@@ -296,6 +357,10 @@ int re_title_put(mlt_producer producer, const re_title *t)
     mlt_properties_set_int(pp, "shotcut:reeledit_shadow", t->style == RE_TITLE_SHADOW);
     mlt_properties_set(pp, "halign", ALIGNS[t->align >= 0 && t->align < 3 ? t->align : 1]);
     mlt_properties_set(pp, "valign", "top");
+    if (t->anim > 0 && t->anim < RE_TITLE_ANIMS)
+        mlt_properties_set(pp, "shotcut:reeledit_anim", re_title_anims[t->anim]);
+    else
+        mlt_properties_clear(pp, "shotcut:reeledit_anim");
     return 0;
 }
 

@@ -4,9 +4,12 @@
  * putting it on the titles' track (over V2) is project.h's.
  *
  *   Text     two lines (Return moves to the next; on the second, it's
- *            made)
- *   Font, Size, Colour, Style, Lines, Place   each a button giving a
- *            menu of choices
+ *            made); a | starts a new line, for more (end credits)
+ *   Font, Size, Colour, Style, Lines, Place, Moves   each a button giving
+ *            a menu of choices (Moves: still, typed, rolled up as end
+ *            credits, slid in: title.h)
+ *   Preset   the usual titles' settings at once (a name caption, a big
+ *            title, end credits, a typed caption, a slid-in caption)
  *   Cancel, Create (Change, for a title there already)
  *
  * Part of riscos-reeledit. GPL version 2 or later.
@@ -18,12 +21,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* (Moves and Preset after the first seventeen, whose numbers the tests use) */
 enum { I_TEXT_L, I_LINE1, I_LINE2, I_FONT_L, I_FONT, I_SIZE_L, I_SIZE, I_COLOUR_L, I_COLOUR, I_STYLE_L, I_STYLE,
-       I_ALIGN_L, I_ALIGN, I_PLACE_L, I_PLACE, I_CANCEL, I_OK, I_N };
-enum { M_FONT, M_SIZE, M_COLOUR, M_STYLE, M_ALIGN, M_PLACE };
+       I_ALIGN_L, I_ALIGN, I_PLACE_L, I_PLACE, I_CANCEL, I_OK, I_ANIM_L, I_ANIM, I_PRESET_L, I_PRESET, I_N };
+enum { M_FONT, M_SIZE, M_COLOUR, M_STYLE, M_ALIGN, M_PLACE, M_ANIM, M_PRESET, M_N };
 
 #define WIDTH  800
-#define HEIGHT 412
+#define HEIGHT 472
 
 static const char *const FONTS[7] = {"Homerton.Medium", "Homerton.Bold", "Homerton.Medium.Oblique", "Trinity.Medium",
                                      "Trinity.Bold",    "Corpus.Medium", "Corpus.Bold"};
@@ -39,6 +43,22 @@ static const char *const ALIGN_NAMES[3] = {"Left", "Centred", "Right"};
    centre for a title; menu item k is place k + 1) */
 static const char *const PLACE_NAMES[RE_PLACES - 1] = {"Centre", "Top left", "Top right", "Bottom left",
                                                        "Bottom right", "Lower third", "Where dragged"};
+static const char *const ANIM_NAMES[RE_TITLE_ANIMS] = {"Still", "Typed", "Rolled up (credits)", "Slid in"};
+
+/* The presets: font, size, colour, style, lines, place, moves (FONTS', SIZES', COLOURS' indexes) */
+typedef struct
+{
+    const char *name;
+    int font, size, colour, style, align, place, anim;
+} preset;
+static const preset PRESETS[] = {
+    {"Name caption", 1, 1, 0, RE_TITLE_BOX, RE_TITLE_LEFT, RE_PLACE_LOWER_THIRD, RE_TITLE_STILL},
+    {"Big title", 4, 4, 0, RE_TITLE_SHADOW, RE_TITLE_CENTRE, RE_PLACE_CENTRE, RE_TITLE_STILL},
+    {"End credits", 0, 1, 0, RE_TITLE_SHADOW, RE_TITLE_CENTRE, RE_PLACE_CENTRE, RE_TITLE_ROLL},
+    {"Typed caption", 5, 2, 0, RE_TITLE_SHADOW, RE_TITLE_LEFT, RE_PLACE_BOTTOM_LEFT, RE_TITLE_TYPE},
+    {"Slid-in caption", 1, 1, 1, RE_TITLE_BOX, RE_TITLE_LEFT, RE_PLACE_LOWER_THIRD, RE_TITLE_SLIDE},
+};
+#define PRESETS_N ((int) (sizeof(PRESETS) / sizeof(PRESETS[0])))
 
 static struct
 {
@@ -48,7 +68,7 @@ static struct
     int place;
     int menu;              /* which button's menu is open (M_) */
     char line1[256], line2[256];
-    char shown[6][32];     /* the buttons' texts */
+    char shown[M_N][32];   /* the buttons' texts */
     char ok_text[8];
 } T = {0, -1};
 
@@ -82,6 +102,18 @@ static int index_of_colour(unsigned c)
     return -1;
 }
 
+/* The preset the settings match (-1: none) */
+static int preset_now(void)
+{
+    for (int i = 0; i < PRESETS_N; i++) {
+        const preset *q = &PRESETS[i];
+        if (!strcmp(T.t.font, FONTS[q->font]) && T.t.size == SIZES[q->size] && T.t.colour == COLOURS[q->colour]
+            && T.t.style == q->style && T.t.align == q->align && T.place == q->place && T.t.anim == q->anim)
+            return i;
+    }
+    return -1;
+}
+
 /* The buttons' texts from the settings */
 static void show_settings(void)
 {
@@ -95,6 +127,9 @@ static void show_settings(void)
     snprintf(T.shown[M_STYLE], 32, "%s", STYLE_NAMES[T.t.style >= 0 && T.t.style < RE_TITLE_STYLES ? T.t.style : 0]);
     snprintf(T.shown[M_ALIGN], 32, "%s", ALIGN_NAMES[T.t.align >= 0 && T.t.align < 3 ? T.t.align : 1]);
     snprintf(T.shown[M_PLACE], 32, "%s", PLACE_NAMES[T.place >= 1 && T.place < RE_PLACES ? T.place - 1 : 0]);
+    snprintf(T.shown[M_ANIM], 32, "%s", ANIM_NAMES[T.t.anim >= 0 && T.t.anim < RE_TITLE_ANIMS ? T.t.anim : 0]);
+    int pr = preset_now();
+    snprintf(T.shown[M_PRESET], 32, "%s", pr < 0 ? "Custom" : PRESETS[pr].name);
     if (!T.win)
         return;
     _kernel_swi_regs r;
@@ -131,7 +166,7 @@ static int create(void)
         int nicons;
         icon_t icon[I_N];
     } w;
-    static char labels[6][8] = {"Font", "Size", "Colour", "Style", "Lines", "Place"};
+    static char labels[8][8] = {"Font", "Size", "Colour", "Style", "Lines", "Place", "Moves", "Preset"};
     static char text_label[] = "Text", cancel[] = "Cancel";
     _kernel_swi_regs r;
     memset(&w, 0, sizeof(w));
@@ -151,10 +186,11 @@ static int create(void)
     ic[I_TEXT_L] = (icon_t){16, -68, 140, -16, LABEL, {text_label, (const char *) -1, sizeof(text_label)}};
     ic[I_LINE1] = (icon_t){150, -68, WIDTH - 16, -16, WRITE, {T.line1, "Pptr_write;Ktar", sizeof(T.line1)}};
     ic[I_LINE2] = (icon_t){150, -124, WIDTH - 16, -72, WRITE, {T.line2, "Pptr_write;Ktar", sizeof(T.line2)}};
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 8; k++) {
         int row = k / 2, col = k % 2, y1 = -148 - row * 60, x0 = col ? 410 : 16;
-        ic[I_FONT_L + 2 * k] = (icon_t){x0, y1 - 52, x0 + 120, y1, LABEL, {labels[k], (const char *) -1, 8}};
-        ic[I_FONT + 2 * k] = (icon_t){x0 + 124, y1 - 52, x0 + 374, y1, BUTTON, {T.shown[k], "R5,3", 32}};
+        int l = k < 6 ? I_FONT_L + 2 * k : I_ANIM_L + 2 * (k - 6);
+        ic[l] = (icon_t){x0, y1 - 52, x0 + 120, y1, LABEL, {labels[k], (const char *) -1, 8}};
+        ic[l + 1] = (icon_t){x0 + 124, y1 - 52, x0 + 374, y1, BUTTON, {T.shown[k], "R5,3", 32}};
     }
     ic[I_CANCEL] = (icon_t){WIDTH - 360, -HEIGHT + 20, WIDTH - 196, -HEIGHT + 84, BUTTON,
                             {cancel, "R5,3", sizeof(cancel)}};
@@ -192,9 +228,9 @@ void ti_open(int ov)
         char *nl = strchr(T.t.text, '\n');
         snprintf(T.line1, sizeof(T.line1), "%.*s", nl ? (int) (nl - T.t.text) : (int) strlen(T.t.text), T.t.text);
         snprintf(T.line2, sizeof(T.line2), "%s", nl ? nl + 1 : "");
-        char *nl2 = strchr(T.line2, '\n'); /* (a third line and more: on the second) */
+        char *nl2 = strchr(T.line2, '\n'); /* (a third line and more: on the second, after a |) */
         while (nl2) {
-            *nl2 = ' ';
+            *nl2 = '|';
             nl2 = strchr(nl2, '\n');
         }
     }
@@ -235,6 +271,9 @@ static int apply(void)
         snprintf(t.text, sizeof(t.text), "%s\n%s", T.line1, T.line2);
     else
         snprintf(t.text, sizeof(t.text), "%s", T.line1);
+    for (char *c = t.text; *c; c++) /* (a | starts a new line) */
+        if (*c == '|')
+            *c = '\n';
     if (!T.line1[0] && !T.line2[0]) {
         app_report("Type the title's text first.");
         return 0;
@@ -275,11 +314,15 @@ void ti_click(int *b)
             ti_close();
         return;
     }
-    if (b[4] < I_FONT || b[4] > I_PLACE || ((b[4] - I_FONT) & 1) || !(b[2] & 5))
+    int setting = b[4] >= I_FONT && b[4] <= I_PLACE && !((b[4] - I_FONT) & 1);
+    if ((!setting && b[4] != I_ANIM && b[4] != I_PRESET) || !(b[2] & 5))
         return;
     /* a setting's button: its menu */
     static MENU(RE_PLACES) m;
-    int which = (b[4] - I_FONT) / 2, n = 0;
+    int which = b[4] == I_ANIM ? M_ANIM : b[4] == I_PRESET ? M_PRESET : (b[4] - I_FONT) / 2, n = 0;
+    const char *preset_names[PRESETS_N];
+    for (int i = 0; i < PRESETS_N; i++)
+        preset_names[i] = PRESETS[i].name;
     const char *const *names = NULL;
     int ticked = -1;
     switch (which) {
@@ -289,8 +332,10 @@ void ti_click(int *b)
     case M_STYLE: names = STYLE_NAMES; n = RE_TITLE_STYLES; ticked = T.t.style; break;
     case M_ALIGN: names = ALIGN_NAMES; n = 3; ticked = T.t.align; break;
     case M_PLACE: names = PLACE_NAMES; n = RE_PLACE_FREE - 1; ticked = T.place - 1; break; /* (not "Where dragged": the Viewer's) */
+    case M_ANIM: names = ANIM_NAMES; n = RE_TITLE_ANIMS; ticked = T.t.anim; break;
+    case M_PRESET: names = preset_names; n = PRESETS_N; ticked = preset_now(); break;
     }
-    static const char *const TITLES[6] = {"Font", "Size", "Colour", "Style", "Lines", "Place"};
+    static const char *const TITLES[M_N] = {"Font", "Size", "Colour", "Style", "Lines", "Place", "Moves", "Preset"};
     memset(&m, 0, sizeof(m));
     snprintf(m.title, sizeof(m.title), "%s", TITLES[which]);
     m.tfg = 7, m.tbg = 2, m.wfg = 7, m.wbg = 0;
@@ -325,6 +370,19 @@ void ti_menu_select(int *b)
     case M_STYLE: if (k < RE_TITLE_STYLES) T.t.style = k; break;
     case M_ALIGN: if (k < 3) T.t.align = k; break;
     case M_PLACE: if (k < RE_PLACE_FREE - 1) T.place = k + 1; break;
+    case M_ANIM: if (k < RE_TITLE_ANIMS) T.t.anim = k; break;
+    case M_PRESET:
+        if (k < PRESETS_N) {
+            const preset *q = &PRESETS[k];
+            snprintf(T.t.font, sizeof(T.t.font), "%s", FONTS[q->font]);
+            T.t.size = SIZES[q->size];
+            T.t.colour = COLOURS[q->colour];
+            T.t.style = q->style;
+            T.t.align = q->align;
+            T.place = q->place;
+            T.t.anim = q->anim;
+        }
+        break;
     }
     show_settings();
 }
@@ -348,14 +406,18 @@ void ti_key(int *b)
 const char *ti_help(int icon)
 {
     switch (icon) {
-    case I_LINE1: case I_LINE2: return "Type the title's text here: two lines at most.|MReturn moves to the next line; "
-                                       "on the second, it makes the title.";
+    case I_LINE1: case I_LINE2: return "Type the title's text here; a | starts a new line (end credits).|MReturn moves to "
+                                       "the next line; on the second, it makes the title.";
     case I_FONT: return "Click to choose the title's font.";
     case I_SIZE: return "Click to choose how big the letters are.";
     case I_COLOUR: return "Click to choose the letters' colour.";
     case I_STYLE: return "Click to choose a shadow, an outline or a box behind the letters, or none.";
     case I_ALIGN: return "Click to choose how the two lines line up.";
     case I_PLACE: return "Click to choose where the title goes over the video.";
+    case I_ANIM: return "Click to choose how the title moves: still, typed a letter at a time, rolled up the screen "
+                        "(end credits) or slid in from the left.";
+    case I_PRESET: return "Click to choose the usual settings for a title at once: a name caption, a big title, end "
+                          "credits, a typed or a slid-in caption.";
     case I_OK: return "Click to put the title over the video at the playhead (or change it).|MAdjust keeps this "
                       "window open.";
     case I_CANCEL: return "Click to close this window without changing anything.";
@@ -365,4 +427,10 @@ const char *ti_help(int icon)
 
 #ifdef RE_TEST
 char *re_test_title_line(int n) { return n ? T.line2 : T.line1; }
+void re_test_title_settings(int *anim, int *place, char *preset, int size)
+{
+    *anim = T.t.anim;
+    *place = T.place;
+    snprintf(preset, size, "%s", T.shown[M_PRESET]);
+}
 #endif

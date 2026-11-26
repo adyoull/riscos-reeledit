@@ -2234,6 +2234,108 @@ static void export(const char *a, const char *snd, const char *proj, const char 
           re_export_bitrate(640, 360, 25, RE_EXPORT_SMALL), re_export_bitrate(160, 90, 25, RE_EXPORT_HIGH));
 }
 
+/* ---- titles that move (title.h): typed a letter at a time (the picture
+   the whole text's size, letters shown as frames pass); rolled up the
+   frame as end credits (below it, in the middle, above it; taller than
+   the frame isn't shrunk); slid in from the left; kept when saved ---- */
+static void lit_at(re_engine *e, int frame, int *n)
+{
+    re_engine_seek(e, frame);
+    re_engine_poll(e);
+    *n = shown_pos == frame && shown_w == 320 ? bright(0, 0, 320, 180) : -1;
+}
+
+static void titles_moving(const char *a, const char *out)
+{
+    re_title t;
+    re_title_default(&t);
+    snprintf(t.text, sizeof(t.text), "Hello\nAll");
+    t.style = RE_TITLE_PLAIN;
+    CHECK(re_title_typed(&t, 0, 25) == 1 && re_title_typed(&t, 10, 25) == 7 && re_title_typed(&t, 40, 25) == 8,
+          "moving titles: typed letters %d %d %d", re_title_typed(&t, 0, 25), re_title_typed(&t, 10, 25),
+          re_title_typed(&t, 40, 25));
+    uint8_t *all = NULL, *part = NULL, *none = NULL;
+    int w = 0, h = 0, w2 = 0, h2 = 0, w3 = 0, h3 = 0, lit_all = 0, lit_part = 0, lit_none = 0;
+    re_title_render(&t, 200, &all, &w, &h);
+    re_title_render_part(&t, 200, 3, &part, &w2, &h2);
+    re_title_render_part(&t, 200, 0, &none, &w3, &h3);
+    for (int i = 0; all && part && none && w == w2 && h == h2 && w == w3 && i < w * h; i++) {
+        lit_all += all[i * 4 + 3] > 128;
+        lit_part += part[i * 4 + 3] > 128;
+        lit_none += none[i * 4 + 3] > 128;
+    }
+    CHECK(w == w2 && h == h2 && w == w3 && lit_all > 0 && lit_part > lit_all / 5 && lit_part < lit_all / 2 && !lit_none,
+          "moving titles: typed 3 of 8: %dx%d (all %dx%d), lit %d of %d, none %d", w2, h2, w, h, lit_part, lit_all,
+          lit_none);
+    free(all);
+    free(part);
+    free(none);
+
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);
+    re_project_add(p, a, -1);
+    t.anim = RE_TITLE_TYPE;
+    t.size = 12;
+    int i = re_project_title_add(p, &t, 0, 40);
+    re_project_overlay_set(p, i, RE_PLACE_CENTRE, -1, -1);
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int n0, n5, n30;
+    lit_at(e, 0, &n0);
+    lit_at(e, 5, &n5);
+    lit_at(e, 30, &n30);
+    CHECK(n0 > 0 && n5 > n0 && n30 > n5, "moving titles: typed: lit %d, %d, %d (frames 0, 5, 30)", n0, n5, n30);
+    re_engine_close(e);
+    /* rolled: six lines, taller than... no: from below to above */
+    re_title r;
+    re_title_default(&r);
+    snprintf(r.text, sizeof(r.text), "One\nTwo\nThree\nFour\nFive\nSix");
+    r.style = RE_TITLE_PLAIN;
+    r.size = 8;
+    r.anim = RE_TITLE_ROLL;
+    re_project_title_set(p, i, &r);
+    re_overlay o;
+    double b[4];
+    re_project_overlay(p, i, &o);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int r0, r20, r39;
+    lit_at(e, 0, &r0);
+    lit_at(e, 20, &r20);
+    lit_at(e, 39, &r39);
+    CHECK(r0 == 0 && r20 > 100 && r39 == 0 && !re_project_overlay_box(p, i, 0, b),
+          "moving titles: rolled: lit %d, %d, %d (frames 0, 20, 39)", r0, r20, r39);
+    re_engine_close(e);
+    /* end credits taller than the frame: not made smaller */
+    char *c = r.text;
+    c[0] = 0;
+    for (int k = 0; k < 30; k++)
+        snprintf(c + strlen(c), sizeof(r.text) - strlen(c), "%sLine %d", k ? "\n" : "", k);
+    re_project_title_set(p, i, &r);
+    CHECK(!re_project_overlay_box(p, i, 0, b) && b[3] > 100, "moving titles: credits taller than the frame: %g%% high",
+          b[3]);
+    /* slid in */
+    snprintf(r.text, sizeof(r.text), "Slide");
+    r.anim = RE_TITLE_SLIDE;
+    r.size = 15;
+    re_project_title_set(p, i, &r);
+    re_project_overlay_set(p, i, RE_PLACE_TOP_RIGHT, -1, -1);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int s0, s30, right;
+    lit_at(e, 0, &s0);
+    lit_at(e, 30, &s30);
+    right = bright(160, 0, 320, 90);
+    CHECK(s0 == 0 && s30 > 100 && right > s30 / 2, "moving titles: slid in: lit %d, then %d (%d at the top right)", s0,
+          s30, right);
+    re_engine_close(e);
+    CHECK(re_project_save(p, out) == 0, "moving titles: not saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    re_title back;
+    CHECK(p && !re_project_title(p, i, &back) && back.anim == RE_TITLE_SLIDE, "moving titles: saved and opened: anim %d",
+          p ? back.anim : -1);
+    re_project_close(p);
+}
+
 /* ---- overlays dragged in the Viewer: put "where dragged" (RE_PLACE_FREE,
    its top left and size); shown there; kept in the frame; a title's size
    its own; with keyframes, moving between two dragged places; saved and
@@ -3928,6 +4030,7 @@ int main(int argc, char **argv)
     frame_grab(a, b);
     markers(a, b, out);
     dragged_overlays(a, argv[10], out);
+    titles_moving(a, out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

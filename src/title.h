@@ -17,6 +17,14 @@
 
 enum { RE_TITLE_PLAIN, RE_TITLE_SHADOW, RE_TITLE_OUTLINE, RE_TITLE_BOX, RE_TITLE_STYLES };
 enum { RE_TITLE_LEFT, RE_TITLE_CENTRE, RE_TITLE_RIGHT };
+/* How it moves: not at all; typed a letter at a time (RE_TITLE_CPS a
+   second); rolled up the frame from below to above, over its length (the
+   end credits: it may be taller than the frame); slid in from the left
+   (in RE_TITLE_SLIDE_S seconds, or a third of its length), then still */
+enum { RE_TITLE_STILL, RE_TITLE_TYPE, RE_TITLE_ROLL, RE_TITLE_SLIDE, RE_TITLE_ANIMS };
+#define RE_TITLE_CPS 15
+#define RE_TITLE_SLIDE_S 1
+extern const char *const re_title_anims[RE_TITLE_ANIMS]; /* (as saved: "", "type", "roll", "slide") */
 
 typedef struct
 {
@@ -26,6 +34,7 @@ typedef struct
     unsigned colour;  /* 0xRRGGBB */
     int style;        /* RE_TITLE_: plain, a shadow, an outline, on a box */
     int align;        /* RE_TITLE_: its lines to the left, centred, to the right */
+    int anim;         /* RE_TITLE_: still, typed, rolled, slid in */
 } re_title;
 
 /* A line of text in a font, px pixels to the em: how much each pixel is
@@ -39,6 +48,12 @@ void re_title_register(void);
 /* A title as a picture (RGBA, malloc'd), the frame frame_height pixels
    high. 0, or -1. */
 int re_title_render(const re_title *t, int frame_height, uint8_t **rgba, int *width, int *height);
+/* As re_title_render, but only its first shown letters drawn (the newlines
+   not counted; the rest left clear: the picture is the whole text's size,
+   each line where it would be) */
+int re_title_render_part(const re_title *t, int frame_height, int shown, uint8_t **rgba, int *width, int *height);
+/* How many letters a typed title shows at a frame from its start */
+int re_title_typed(const re_title *t, int frame, double fps);
 /* A title's producer (for a profile; its properties as Shotcut's qtext's) */
 mlt_producer re_title_producer(mlt_profile profile, const re_title *t);
 /* A clip (or a cut of one) is a title */
