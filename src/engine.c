@@ -503,6 +503,42 @@ static mlt_frame frame_at(re_engine *e, int position)
     return mlt_consumer_get_frame(e->consumer);
 }
 
+int re_engine_grab(re_engine *e, int position, int width, int height, uint8_t **rgba, int *w, int *h)
+{
+    *rgba = NULL;
+    if (!e || position < 0 || position >= e->length)
+        return -1;
+    mlt_profile pr = e->profile;
+    if (width <= 0 || height <= 0) { /* (the project's size, its shape on the screen: square pixels) */
+        height = pr->height;
+        double dar = pr->display_aspect_den ? (double) pr->display_aspect_num / pr->display_aspect_den : 0;
+        width = dar > 0 ? (int) lrint(height * dar) : pr->width;
+    }
+    e->last_fetched = -2; /* (what's played next: a seek) */
+    mlt_producer_seek(e->producer, position);
+    mlt_frame frame = mlt_consumer_get_frame(e->consumer);
+    if (!frame)
+        return -1;
+    mlt_properties props = MLT_FRAME_PROPERTIES(frame);
+    mlt_properties_set(props, "consumer.rescale", "bilinear");
+    mlt_properties_set_int(props, "consumer.progressive", 1);
+    mlt_properties_set_int(props, "consumer.fast_scale", 0);
+    mlt_image_format format = mlt_image_rgba;
+    uint8_t *image = NULL;
+    int iw = width, ih = height, r = -1;
+    if (!mlt_frame_get_image(frame, &image, &format, &iw, &ih, 0) && image && format == mlt_image_rgba && iw > 0
+        && ih > 0 && (*rgba = malloc((size_t) iw * ih * 4))) {
+        memcpy(*rgba, image, (size_t) iw * ih * 4);
+        *w = iw;
+        *h = ih;
+        r = 0;
+    }
+    mlt_frame_close(frame);
+    if (re_engine_speed(e) == 0)
+        re_engine_seek(e, position); /* (the picture on show made again: the decoder moved) */
+    return r;
+}
+
 /* The frame's picture as ReelEdit shows it: yuv420p at the preview size.
    0, or -1 when there's none. */
 

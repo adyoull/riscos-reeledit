@@ -47,6 +47,8 @@
 
 #include "project.h"
 #include "export.h"
+#include "sprites.h"
+#include "still.h"
 #include "fake/screens.h"
 #include "riscos/sound.h"
 int app_position(void); /* (viewer.c's) */
@@ -88,6 +90,7 @@ void re_test_crash(void);
 char *re_test_savebox_name(void);
 char *re_test_title_line(int n);
 char *re_test_export_name(void);
+void re_test_export_choices(int *format, int *size, int *quality);
 int re_test_clips_selected(void);
 int re_test_audio_selected(int *track);
 static int au_track_sel(void) { int t; re_test_audio_selected(&t); return t; }
@@ -107,7 +110,7 @@ static int phase, phase_cs;
     } while (0)
 
 static const char *clip, *clip2, *clip3, *clip4;
-static char typed_path[300], dragged_path[300];
+static char typed_path[300], dragged_path[300], frame_path[300];
 
 /* ---- the fake machine ------------------------------------------------------- */
 
@@ -148,6 +151,8 @@ static int covered, shift_key, ctrl_key;
 static char help_text[256], drag_name0[64];
 static int whole_redraws;
 static int starts, guide_starts, morites, exports_typed, mark2_reports;
+static int other_type, other_types; /* (filetypes set but a project's and a video's) */
+static char other_type_path[300];
 static char saved_layout[256], saved_title[300];
 static char start_cmd[1500];
 /* A child's arguments (children.c: in a scrap file, !RunImage -MODE @file):
@@ -341,6 +346,12 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
     case 0x08: /* OS_File 18: a filetype set */
         if (r->r[0] == 18 && r->r[2] == 0xFB2) { /* (an export made: AVI's type, which players know) */
             exports_typed++;
+            break;
+        }
+        if (r->r[0] == 18 && (r->r[2] == 0xFB1 || r->r[2] == 0x1AD || r->r[2] == 0xB60 || r->r[2] == 0xFF9)) {
+            other_type = (int) r->r[2]; /* (a sound exported, a frame saved) */
+            other_types++;
+            snprintf(other_type_path, sizeof(other_type_path), "%s", (const char *) r->r[1]);
             break;
         }
         if (r->r[0] == 18) {
@@ -2952,8 +2963,8 @@ static int script(int *b, int mask)
     case 262:
         CHECK(!strcmp(re_test_export_status(), "Stopped.") && exports_typed == 1 && reports == mark2_reports,
               "stopped: \"%s\", typed %d, reports %d", re_test_export_status(), exports_typed, reports - mark2_reports);
-        next(270);
-        return key_to(b, TL, 0x18D);
+        next(5030);
+        return key_to(b, TL, 5); /* Ctrl-E (the window open still: brought forward) */
     /* ---- audio tracks: a sound dropped below V1; another where it plays (stacked, a new track);
        Menu over it > Volume > -6 dB; Delete (the empty track goes) ---- */
     case 270:
@@ -3673,6 +3684,151 @@ static int script(int *b, int mask)
             return 0;
         next(45);
         return key_to(b, TL, 0x18D);
+    /* ---- the Export window's Format and Preset: the sound alone as a WAV (its name's ending, Size shaded,
+       the TaskWindow given "-format wav" and no decoders, the filetype WAV's); a preset sets all three;
+       File > Save frame as PNG and as a sprite: the frame under the playhead at the project's size ---- */
+    case 5030:
+        if (nulls)
+            return 0;
+        CHECK(W[6].open, "Ctrl-E: no Export window");
+        mark = menus;
+        next(5031);
+        b[0] = W[6].box[0] + 200; b[1] = W[6].box[3] - 290; b[2] = 4; b[3] = EXPW; b[4] = 12; /* Format */
+        return 6;
+    case 5031:
+        CHECK(menus == mark + 1, "the export's Format button gave no menu");
+        next(5032);
+        b[0] = 1; b[1] = -1; /* WAV sound */
+        return 9;
+    case 5032: {
+        const char *nm = re_test_export_name();
+        int f, s, q;
+        re_test_export_choices(&f, &s, &q);
+        CHECK(f == 1 && strlen(nm) > 4 && !strcmp(nm + strlen(nm) - 4, "/wav"), "Format > WAV: %d, \"%s\"", f, nm);
+        shot("36-export-sound");
+        mark = menus;
+        b[0] = W[6].box[0] + 200; b[1] = W[6].box[3] - 354; b[2] = 4; b[3] = EXPW; b[4] = 3; /* Size: shaded */
+        next(5033);
+        return 6;
+    }
+    case 5033:
+        CHECK(menus == mark, "Size gave a menu for the sound alone");
+        snprintf(re_test_export_name(), 256, "ADFS::Disc.$.The Sound/wav");
+        mark2_reports = other_types;
+        next(5034);
+        b[0] = W[6].box[2] - 50; b[1] = W[6].box[1] + 40; b[2] = 4; b[3] = EXPW; b[4] = 8; /* Export */
+        return 6;
+    case 5034: {
+        char a[8][300];
+        int n = child_args("export", a, 8);
+        CHECK(n == 6 && !strcmp(a[0], "-format wav") && !strcmp(a[2], "ADFS::Disc.$.The Sound/wav")
+                  && !strncmp(child_decoders, "h264_vchiq=0,", 13),
+              "Export, WAV: %d arguments (%s, %s), decoders \"%s\"", n, n > 0 ? a[0] : "-", n > 2 ? a[2] : "-",
+              child_decoders);
+        next(5035);
+        memset(b, 0, 24);
+        b[0] = 24; b[1] = 0x7A0; b[2] = 100; b[4] = 0x808C2; b[5] = 0x52454558; /* TaskWindow_Ego */
+        return 17;
+    }
+    case 5035:
+        next(5036);
+        memset(b, 0, 64);
+        b[1] = 0x7A0; b[2] = 101; b[4] = 0x808C1;
+        b[5] = (int) strlen("done\n");
+        memcpy(&b[6], "done\n", b[5]);
+        b[0] = 24 + ((b[5] + 3) & ~3);
+        return 17;
+    case 5036:
+        next(5037);
+        memset(b, 0, 24);
+        b[0] = 20; b[1] = 0x7A0; b[2] = 102; b[4] = 0x808C3; /* TaskWindow_Morio */
+        return 17;
+    case 5037:
+        CHECK(other_types == mark2_reports + 1 && other_type == 0xFB1 && !strcmp(other_type_path, "ADFS::Disc.$.The Sound/wav")
+                  && !strcmp(re_test_export_status(), "Exported: The Sound/wav"),
+              "the sound exported: %d types set (&%X, %s), \"%s\"", other_types - mark2_reports, other_type,
+              other_type_path, re_test_export_status());
+        mark = menus;
+        next(5038);
+        b[0] = W[6].box[0] + 200; b[1] = W[6].box[3] - 226; b[2] = 4; b[3] = EXPW; b[4] = 10; /* Preset */
+        return 6;
+    case 5038:
+        CHECK(menus == mark + 1, "the export's Preset button gave no menu");
+        next(5039);
+        b[0] = 0; b[1] = -1; /* YouTube (1080p) */
+        return 9;
+    case 5039: {
+        const char *nm = re_test_export_name();
+        int f, s, q;
+        re_test_export_choices(&f, &s, &q);
+        CHECK(f == 0 && s == 1 && q == 2 && !strcmp(nm + strlen(nm) - 4, "/mp4"),
+              "Preset > YouTube: format %d, size %d, quality %d, \"%s\"", f, s, q, nm);
+        next(5040);
+        b[0] = 4; b[1] = -1; /* Podcast (MP3) */
+        return 9;
+    }
+    case 5040: {
+        const char *nm = re_test_export_name();
+        int f, s, q;
+        re_test_export_choices(&f, &s, &q);
+        CHECK(f == 2 && q == 1 && !strcmp(nm + strlen(nm) - 4, "/mp3"), "Preset > Podcast: format %d, quality %d, \"%s\"",
+              f, q, nm);
+        next(5041);
+        b[0] = 0; b[1] = -1; /* (back to YouTube: a video, for the exports after) */
+        return 9;
+    }
+    case 5041:
+        next(5046);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    case 5046:
+        mark = savebox_opens;
+        mark2_reports = other_types;
+        next(5042);
+        b[0] = 0; b[1] = 4; b[2] = -1; /* File > Save frame as PNG */
+        return 9;
+    case 5042:
+        CHECK(savebox_opens == mark + 1 && W[4].open && !strcmp(re_test_savebox_name(), "Frame/png"),
+              "File > Save frame as PNG: the box (%d) with \"%s\"", savebox_opens - mark, re_test_savebox_name());
+        snprintf(re_test_savebox_name(), 256, "%s", frame_path);
+        next(5043);
+        return key_to(b, SAVEB, 13);
+    case 5043: {
+        int w = 0, h = 0;
+        mlt_profile pr = re_project_profile(re_test_project());
+        CHECK(!W[4].open && other_types == mark2_reports + 1 && other_type == 0xB60
+                  && re_still_open(frame_path, &w, &h) == 0 && w == pr->width && h == pr->height,
+              "the frame saved as a PNG: open %d, %d types (&%X), %dx%d (the project %dx%d)", W[4].open,
+              other_types - mark2_reports, other_type, w, h, pr->width, pr->height);
+        remove(frame_path);
+        next(5047);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    }
+    case 5047:
+        next(5044);
+        b[0] = 0; b[1] = 5; b[2] = -1; /* File > Save frame as sprite */
+        return 9;
+    case 5044:
+        CHECK(W[4].open && !strcmp(re_test_savebox_name(), "Frame"), "File > Save frame as sprite: \"%s\"",
+              re_test_savebox_name());
+        snprintf(re_test_savebox_name(), 256, "%s", frame_path);
+        next(5045);
+        return key_to(b, SAVEB, 13);
+    case 5045: {
+        char names[2][13];
+        mlt_profile pr = re_project_profile(re_test_project());
+        uint8_t *px = NULL;
+        int w = 0, h = 0;
+        int n = re_sprites_names(frame_path, names, 2);
+        CHECK(other_type == 0xFF9 && n == 1 && !re_sprite_rgba(frame_path, 0, &px, &w, &h) && w == pr->width
+                  && h == pr->height,
+              "the frame saved as a sprite: &%X, %d sprites, %dx%d", other_type, n, w, h);
+        free(px);
+        remove(frame_path);
+        next(270);
+        return key_to(b, TL, 0x18D);
+    }
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
         if (nulls)
             return 0;
@@ -3705,6 +3861,7 @@ int main(int argc, char **argv)
     if (!getcwd(cwd, sizeof(cwd)))
         return 2;
     snprintf(typed_path, sizeof(typed_path), "%s/typed.mlt", cwd);
+    snprintf(frame_path, sizeof(frame_path), "%s/frame.out", cwd);
     snprintf(dragged_path, sizeof(dragged_path), "%s/dragged", cwd); /* (no extension: as RISC OS names are) */
     remove(typed_path);
     remove(dragged_path);

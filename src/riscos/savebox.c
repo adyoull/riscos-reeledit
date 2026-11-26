@@ -7,11 +7,19 @@
  * Typed: a full name (with a '.' or ':') saves there at once.
  * The Export window's file icon is dragged the same way (sb_drag_file).
  *
+ * File > Save frame as PNG / as sprite opens the same box for the frame
+ * under the playhead (sb_open_frame): the picture made at the project's
+ * size as an export would make it (re_engine_grab), written as a PNG
+ * (still.h) or a 32bpp sprite (sprites.h), its filetype set.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
+#include "../sprites.h"
+#include "../still.h"
 #include "app.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define Wimp_DragBox        0x400D0
@@ -30,6 +38,8 @@ static struct
     char name[256];
     char sprite[16];
     int dragging;
+    int kind;        /* what it saves: SB_PROJECT, SB_FRAME_PNG, SB_FRAME_SPRITE */
+    int frame;       /* the frame (sb_open_frame) */
     int my_ref;      /* our Message_DataSave */
     /* the file icon being dragged (this box's, or the Export window's: sb_drag_file) */
     int from;        /* its window */
@@ -45,6 +55,11 @@ int sb_window(void)
 
 static const char *leaf_of(const char *path);
 static int saved_project(const char *path, int safe);
+
+static int kind_type(int kind)
+{
+    return kind == SB_FRAME_PNG ? FILETYPE_PNG : kind == SB_FRAME_SPRITE ? FILETYPE_SPRITE : FILETYPE_MLT;
+}
 
 static int create(void)
 {
@@ -83,12 +98,14 @@ static int create(void)
     w.sprites = 1;
     memcpy(w.title, "Save as", 8);
     w.nicons = S_N;
-    /* the file icon: the project's filetype's sprite from the Wimp's pool,
-       by name (not indirected); click or drag */
-    snprintf(B.sprite, sizeof(B.sprite), "file_%03x", FILETYPE_MLT);
+    /* the file icon: its filetype's sprite from the Wimp's pool, by name
+       (indirected: a frame's type changes it); click or drag */
+    snprintf(B.sprite, sizeof(B.sprite), "file_%03x", kind_type(B.kind));
     w.icon[S_FILE].x0 = 196; w.icon[S_FILE].y0 = -124; w.icon[S_FILE].x1 = 324; w.icon[S_FILE].y1 = -20;
-    w.icon[S_FILE].flags = 0x2 | 0x8 | 0x10 | (6 << 12) | (7 << 24) | (1 << 28); /* sprite, centred, click/drag */
-    memcpy(&w.icon[S_FILE].ind, B.sprite, strlen(B.sprite) + 1);
+    w.icon[S_FILE].flags = 0x2 | 0x8 | 0x10 | 0x100 | (6 << 12) | (7 << 24) | (1 << 28); /* sprite, centred, click/drag */
+    w.icon[S_FILE].ind.text = B.sprite;
+    w.icon[S_FILE].ind.valid = (const char *) 1; /* (the Wimp's sprites) */
+    w.icon[S_FILE].ind.len = (int) strlen(B.sprite) + 1;
     /* the name: writable */
     w.icon[S_NAME].x0 = 16; w.icon[S_NAME].y0 = -196; w.icon[S_NAME].x1 = 372; w.icon[S_NAME].y1 = -144;
     w.icon[S_NAME].flags = 0x1 | 0x4 | 0x10 | 0x20 | 0x100 | (15 << 12) | (7 << 24) | (0 << 28);
@@ -108,16 +125,33 @@ static int create(void)
     return 0;
 }
 
+static void open_box(int x, int y);
+
 void sb_open(int x, int y)
 {
-    _kernel_swi_regs r;
     if (!A.proj || !re_project_producer(A.proj)) {
         app_report("There's nothing to save yet: drag a clip from a directory display to the Timeline first.");
         return;
     }
+    B.kind = SB_PROJECT;
     if (!B.win && create() < 0)
         return;
     snprintf(B.name, sizeof(B.name), "%s", A.path[0] ? A.path : "Project");
+    open_box(x, y);
+}
+
+/* The box opened as a menu at x, y, for B.kind, its name in B.name */
+static void open_box(int x, int y)
+{
+    _kernel_swi_regs r;
+    snprintf(B.sprite, sizeof(B.sprite), "file_%03x", kind_type(B.kind));
+    r.r[0] = 24; /* (the Wimp has a sprite for the type? if not, a plain file's) */
+    r.r[2] = (intptr_t) B.sprite;
+    if (ro_swi(0x400E9, &r)) /* Wimp_SpriteOp */
+        snprintf(B.sprite, sizeof(B.sprite), "file_xxx");
+    int s[4] = {B.win, S_FILE, 0, 0};
+    r.r[1] = (intptr_t) s;
+    ro_swi(Wimp_SetIconState, &r);
     r.r[1] = B.win;
     r.r[2] = x - 64;
     r.r[3] = y + 64;
@@ -134,11 +168,54 @@ static void close_box(void)
     ro_swi(Wimp_CreateMenu, &r); /* (closes the menu tree, the box with it) */
 }
 
+void sb_open_frame(int x, int y, int sprite)
+{
+    if (!A.proj || !A.e || re_project_length(A.proj) <= 0) {
+        app_report("There's no frame to save yet: drag a clip from a directory display to the Timeline first.");
+        return;
+    }
+    if (A.e && re_engine_speed(A.e) != 0)
+        app_set_speed(0); /* (the frame under the playhead, held) */
+    B.kind = sprite ? SB_FRAME_SPRITE : SB_FRAME_PNG;
+    B.frame = app_position();
+    if (!B.win && create() < 0)
+        return;
+    snprintf(B.name, sizeof(B.name), "%s", sprite ? "Frame" : "Frame/png");
+    open_box(x, y);
+}
+
+/* The frame saved to a full RISC OS name: 0, or -1 (said) */
+static int save_frame(const char *path)
+{
+    char unix_name[512], t[300];
+    _kernel_swi_regs r;
+    uint8_t *rgba = NULL;
+    int w = 0, h = 0, bad = -1;
+    const char *file = app_mlt_name(path, unix_name, sizeof(unix_name));
+    if (A.e && !re_engine_grab(A.e, B.frame, 0, 0, &rgba, &w, &h))
+        bad = B.kind == SB_FRAME_SPRITE ? re_sprite_write_rgba(file, "frame", rgba, w, h)
+                                        : re_still_write_png(file, rgba, w, h);
+    free(rgba);
+    if (bad) {
+        snprintf(t, sizeof(t), "The frame couldn't be saved as %.200s.", path);
+        app_report(t);
+        return -1;
+    }
+    r.r[0] = 18; /* OS_File 18: set the filetype */
+    r.r[1] = (intptr_t) path;
+    r.r[2] = kind_type(B.kind);
+    ro_swi(OS_File, &r);
+    app_log("frame %d saved as %s (%dx%d)", B.frame, path, w, h);
+    return 0;
+}
+
 /* Saves to a full RISC OS name: 0, or -1 (said) */
 static int save_to(const char *path, int safe)
 {
     char unix_name[512];
     _kernel_swi_regs r;
+    if (B.kind != SB_PROJECT)
+        return save_frame(path);
     if (re_project_save(A.proj, app_mlt_name(path, unix_name, sizeof(unix_name))) < 0) {
         char t[300];
         snprintf(t, sizeof(t), "The project couldn't be saved as %s.", path);
@@ -173,7 +250,7 @@ void sb_click(int *b)
         snprintf(typed, sizeof(typed), "%s", B.name);
         save_typed();
         if (b[2] & 1) { /* (Adjust: the box stays, with what was typed) */
-            sb_open(b[0], b[1]);
+            open_box(b[0], b[1]);
             snprintf(B.name, sizeof(B.name), "%s", typed);
         }
     } else if (b[4] == S_FILE && (b[2] & (0x40 | 0x10))) {
@@ -182,7 +259,7 @@ void sb_click(int *b)
         r.r[1] = (intptr_t) st;
         ro_swi(Wimp_GetWindowState, &r);
         int ox = st[1] - st[5], oy = st[4] - st[6];
-        sb_drag_file(B.win, ox + 196, oy - 124, ox + 324, oy - 20, leaf_of(B.name), FILETYPE_MLT, saved_project);
+        sb_drag_file(B.win, ox + 196, oy - 124, ox + 324, oy - 20, leaf_of(B.name), kind_type(B.kind), saved_project);
     }
 }
 

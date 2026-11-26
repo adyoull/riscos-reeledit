@@ -2234,6 +2234,155 @@ static void export(const char *a, const char *snd, const char *proj, const char 
           re_export_bitrate(640, 360, 25, RE_EXPORT_SMALL), re_export_bitrate(160, 90, 25, RE_EXPORT_HIGH));
 }
 
+/* ---- the sound alone exported: a WAV (16-bit PCM) and an MP3 (LAME, the
+   quality's bit rate), with no video stream, the project's length, every
+   frame told, and the sound in it; a format's name and ending ---- */
+static void stream_info(const char *file, int *video, int *codec, double *secs, int64_t *rate, double *peak)
+{
+    AVFormatContext *fc = NULL;
+    *video = 0, *codec = -1, *secs = 0, *rate = 0, *peak = 0;
+    if (avformat_open_input(&fc, file, NULL, NULL) || avformat_find_stream_info(fc, NULL) < 0) {
+        if (fc)
+            avformat_close_input(&fc);
+        return;
+    }
+    int as = -1;
+    for (unsigned i = 0; i < fc->nb_streams; i++) {
+        AVCodecParameters *cp = fc->streams[i]->codecpar;
+        if (cp->codec_type == AVMEDIA_TYPE_VIDEO)
+            *video = 1;
+        else if (cp->codec_type == AVMEDIA_TYPE_AUDIO) {
+            *codec = cp->codec_id;
+            *rate = cp->bit_rate;
+            as = (int) i;
+        }
+    }
+    *secs = fc->duration / (double) AV_TIME_BASE;
+    const AVCodec *dc = as >= 0 ? avcodec_find_decoder(fc->streams[as]->codecpar->codec_id) : NULL;
+    AVCodecContext *c = dc ? avcodec_alloc_context3(dc) : NULL;
+    if (c && avcodec_parameters_to_context(c, fc->streams[as]->codecpar) >= 0 && avcodec_open2(c, dc, NULL) >= 0) {
+        AVPacket *pk = av_packet_alloc();
+        AVFrame *fr = av_frame_alloc();
+        while (av_read_frame(fc, pk) >= 0) { /* (the loudest sample, as a fraction of full scale) */
+            if (pk->stream_index == as && avcodec_send_packet(c, pk) >= 0)
+                while (avcodec_receive_frame(c, fr) >= 0) {
+                    for (int s = 0; s < fr->nb_samples * (fr->format == AV_SAMPLE_FMT_S16 ? fr->ch_layout.nb_channels : 1); s++) {
+                        double v = fr->format == AV_SAMPLE_FMT_S16 ? ((int16_t *) fr->data[0])[s] / 32768.0
+                                   : fr->format == AV_SAMPLE_FMT_FLTP ? ((float *) fr->data[0])[s]
+                                   : fr->format == AV_SAMPLE_FMT_S16P ? ((int16_t *) fr->data[0])[s] / 32768.0 : 0;
+                        if (fabs(v) > *peak)
+                            *peak = fabs(v);
+                    }
+                }
+            av_packet_unref(pk);
+        }
+        av_frame_free(&fr);
+        av_packet_free(&pk);
+    }
+    avcodec_free_context(&c);
+    avformat_close_input(&fc);
+}
+
+static void sound_exports(const char *proj)
+{
+    re_project *p = re_project_open(proj, 0);
+    int len = p ? re_project_length(p) : 0;
+    re_project_close(p);
+    char err[200];
+    int video, codec;
+    double secs, peak;
+    int64_t rate;
+    re_export_settings s = {0, RE_EXPORT_NORMAL, 1, NULL, 0, 0, 0, 0, 0, RE_EXPORT_WAV};
+    counted = 0;
+    stop_at = 0;
+    int r = re_export(proj, "sound-test.wav", &s, count_progress, stop_when, NULL, err, sizeof(err));
+    stream_info("sound-test.wav", &video, &codec, &secs, &rate, &peak);
+    CHECK(r == 0 && counted == len && !video && codec == AV_CODEC_ID_PCM_S16LE && fabs(secs - len / 25.0) < 0.1
+              && peak > 0.05,
+          "sound export: WAV: %d (%s), told %d of %d, video %d, codec %d, %.2f s, peak %.3f", r, err, counted, len,
+          video, codec, secs, peak);
+    s.format = RE_EXPORT_MP3;
+    s.quality = RE_EXPORT_HIGH;
+    r = re_export(proj, "sound-test.mp3", &s, NULL, NULL, NULL, err, sizeof(err));
+    stream_info("sound-test.mp3", &video, &codec, &secs, &rate, &peak);
+    CHECK(r == 0 && !video && codec == AV_CODEC_ID_MP3 && rate >= 300000 && fabs(secs - len / 25.0) < 0.2
+              && peak > 0.05,
+          "sound export: MP3: %d (%s), video %d, codec %d, %lld bit/s, %.2f s, peak %.3f", r, err, video, codec,
+          (long long) rate, secs, peak);
+    s.quality = RE_EXPORT_SMALL;
+    r = re_export(proj, "sound-test.mp3", &s, NULL, NULL, NULL, err, sizeof(err));
+    stream_info("sound-test.mp3", &video, &codec, &secs, &rate, &peak);
+    CHECK(r == 0 && rate > 100000 && rate < 160000, "sound export: MP3, small: %d (%s), %lld bit/s", r, err,
+          (long long) rate);
+    counted = 0;
+    stop_at = 10; /* (stopped: nothing left) */
+    r = re_export(proj, "sound-test2.wav", &s, count_progress, stop_when, NULL, err, sizeof(err));
+    FILE *f = fopen("sound-test2.wav", "rb");
+    CHECK(r == 1 && !f, "sound export: stopped: %d, file left %d", r, f != NULL);
+    if (f)
+        fclose(f);
+    CHECK(!strcmp(re_export_format_name(RE_EXPORT_MP3), "mp3") && !strcmp(re_export_format_name(RE_EXPORT_WAV), "wav")
+              && !strcmp(re_export_format_name(RE_EXPORT_MP4), "mp4") && re_export_format_of("wav") == RE_EXPORT_WAV
+              && re_export_format_of("mp3") == RE_EXPORT_MP3 && re_export_format_of("ogg") == -1,
+          "sound export: the formats' names");
+    remove("sound-test.wav");
+    remove("sound-test.mp3");
+}
+
+/* ---- File > Save frame: the frame under the playhead at the project's
+   size (or one asked for), as RGBA; a colour clip's colour, a clip's; the
+   engine plays on from where it was after it; written as a sprite and read
+   back the same, and as a PNG ---- */
+static void frame_grab(const char *a, const char *b)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);
+    re_project_add(p, b, -1);
+    CHECK(re_project_add_fill(p, 150, 25, 0x20C040) == 2, "frame grab: no colour clip");
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 0.5, &io);
+    uint8_t *rgba = NULL;
+    int w = 0, h = 0;
+    int r = re_engine_grab(e, 160, 0, 0, &rgba, &w, &h);
+    uint8_t *px = rgba ? rgba + ((size_t) (h / 2) * w + w / 2) * 4 : NULL;
+    CHECK(r == 0 && w == 320 && h == 180 && px && abs(px[0] - 0x20) < 8 && abs(px[1] - 0xC0) < 8 && abs(px[2] - 0x40) < 8,
+          "frame grab: the colour clip: %d, %dx%d (not the preview's 160x90), %02x%02x%02x", r, w, h,
+          px ? px[0] : 0, px ? px[1] : 0, px ? px[2] : 0);
+    if (rgba && w == 320 && h == 180) { /* as a sprite: read back the same */
+        CHECK(re_sprite_write_rgba("grab-test,ff9", "Frame", rgba, w, h) == 0, "frame grab: no sprite written");
+        char names[4][13];
+        uint8_t *back = NULL;
+        int bw = 0, bh = 0, diff = 0;
+        int n = re_sprites_names("grab-test,ff9", names, 4);
+        if (n == 1 && !re_sprite_rgba("grab-test,ff9", 0, &back, &bw, &bh) && bw == w && bh == h)
+            for (int i = 0; i < w * h * 4; i++)
+                if ((i & 3) != 3 && back[i] != rgba[i])
+                    diff++;
+        CHECK(n == 1 && !strcmp(names[0], "frame") && bw == w && bh == h && back && !diff,
+              "frame grab: the sprite read back: %d sprites (\"%s\"), %dx%d, %d bytes differ", n, n > 0 ? names[0] : "",
+              bw, bh, diff);
+        free(back);
+        int pw = 0, ph = 0;
+        CHECK(re_still_write_png("grab-test.png", rgba, w, h) == 0 && re_still_open("grab-test.png", &pw, &ph) == 0
+                  && pw == w && ph == h,
+              "frame grab: the PNG: %dx%d", pw, ph);
+        remove("grab-test,ff9");
+        remove("grab-test.png");
+    }
+    free(rgba);
+    r = re_engine_grab(e, 10, 160, 90, &rgba, &w, &h); /* (a clip's, at a size asked for: a red's) */
+    px = rgba ? rgba + ((size_t) (h / 2) * w + w / 2) * 4 : NULL;
+    CHECK(r == 0 && w == 160 && h == 90 && px && px[0] > 150 && px[1] < 80 && px[2] < 80,
+          "frame grab: a clip's frame, 160x90: %d, %dx%d, %02x%02x%02x", r, w, h, px ? px[0] : 0, px ? px[1] : 0,
+          px ? px[2] : 0);
+    free(rgba);
+    CHECK(re_engine_grab(e, 9999, 0, 0, &rgba, &w, &h) < 0 && !rgba, "frame grab: past the end");
+    int blue = luma_at(e, 100), red = luma_at(e, 11); /* (played on, right, from where it was) */
+    CHECK(red > 0 && blue > 0 && red != blue && luma_at(e, 12) == red, "frame grab: played on after: %d %d", red, blue);
+    re_engine_close(e);
+    re_project_close(p);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -3658,6 +3807,8 @@ int main(int argc, char **argv)
     extras(a, b, argv[14], argv[15], out);
     keyframes(a, argv[11], out);
     export(a, argv[9], out, "export-test.mp4");
+    sound_exports(out);
+    frame_grab(a, b);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

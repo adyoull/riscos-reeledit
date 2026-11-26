@@ -338,6 +338,8 @@ void info_redraw(int *block);
 
 /* ---- savebox.c ---- */
 void sb_open(int x, int y);    /* as a menu, at x, y */
+enum { SB_PROJECT, SB_FRAME_PNG, SB_FRAME_SPRITE };
+void sb_open_frame(int x, int y, int sprite); /* File > Save frame as PNG (0) or as a sprite (1) */
 int sb_window(void);
 void sb_click(int *block);
 void sb_key(int *block);

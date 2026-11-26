@@ -1,5 +1,6 @@
 /* export.h - a project made into a video file (export.c): MP4, H.264 and
- * AAC, at the project's size or smaller, by MLT's avformat consumer.
+ * AAC, at the project's size or smaller, by MLT's avformat consumer; or
+ * into a sound file alone (WAV or MP3).
  *
  * ReelEdit runs it in a program of its own (its !RunImage with -export,
  * in a TaskWindow: pre-emptively multitasked, so editing carries on), from
@@ -12,6 +13,13 @@
 #define RE_EXPORT_H
 
 enum { RE_EXPORT_SMALL, RE_EXPORT_NORMAL, RE_EXPORT_HIGH };
+/* What's made: a video (MP4), or the sound alone (16-bit WAV; MP3 by LAME) */
+enum { RE_EXPORT_MP4, RE_EXPORT_WAV, RE_EXPORT_MP3, RE_EXPORT_FORMATS };
+/* Each format's name as -format takes it ("mp4", "wav", "mp3"), and the
+   end of its file's name ("/mp4"...: RISC OS's '.' for other systems) */
+const char *re_export_format_name(int format);
+/* The format named, or -1 */
+int re_export_format_of(const char *name);
 
 typedef struct
 {
@@ -22,6 +30,8 @@ typedef struct
     int range, in, out;  /* range: only the project's frames in to out (render previews: render.h) */
     int gop;             /* a keyframe every this many frames (0: two seconds') */
     int fast;            /* 1: scaled as previews are (patches/mlt 0014's scaler, not swscale): proxies */
+    int format;          /* RE_EXPORT_MP4 (0), _WAV or _MP3: for the sound alone, height and hardware don't count,
+                            and quality is the MP3's bit rate (128, 192 or 320 kbit/s) */
 } re_export_settings;
 
 /* What the last export or proxy used and how fast it went ("decoder
@@ -55,6 +65,7 @@ int re_export_bitrate(int width, int height, double fps, int quality);
    progress written as "progress DONE TOTAL" lines (at most four a second),
    then "done" or "failed: why" (stopped: killed by its TaskWindow; the
    caller deletes what was written). The exit status: 0, or 2.
+   A first argument "-format wav" (or mp3): the sound alone, in that format.
    !RunImage -proxy file out hardware: re_export_proxy, the same way. */
 int re_export_main(int argc, char **argv);
 

@@ -14,6 +14,11 @@
  * won't open: the VideoCore's without VCHIQ), the next is tried. Sound:
  * AAC, 48 kHz stereo. MP4, its index at the start (faststart).
  *
+ * The sound alone (re_export_settings.format): no video made at all (MLT's
+ * consumer told vn), 48 kHz stereo, as a WAV (16-bit PCM) or an MP3
+ * (LAME: 128, 192 or 320 kbit/s for the three qualities). It's done when
+ * the file has a sound stream and every frame's sound went in.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "export.h"
@@ -31,6 +36,21 @@
 
 /* (patches/mlt 0020) */
 extern void mlt_avformat_prefer_limit(const char *spec);
+
+static const char *const FORMATS[RE_EXPORT_FORMATS] = {"mp4", "wav", "mp3"};
+
+const char *re_export_format_name(int format)
+{
+    return FORMATS[format > 0 && format < RE_EXPORT_FORMATS ? format : 0];
+}
+
+int re_export_format_of(const char *name)
+{
+    for (int i = 0; i < RE_EXPORT_FORMATS; i++)
+        if (!strcmp(name, FORMATS[i]))
+            return i;
+    return -1;
+}
 
 int re_export_bitrate(int width, int height, double fps, int quality)
 {
@@ -157,6 +177,16 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
     h &= ~1;
     double fps = (double) profile->frame_rate_num / (profile->frame_rate_den ? profile->frame_rate_den : 1);
     char v[32];
+    int q = s->quality < 0 ? 0 : s->quality > 2 ? 2 : s->quality;
+    if (s->format == RE_EXPORT_WAV || s->format == RE_EXPORT_MP3) { /* (the sound alone: vcodec is its codec) */
+        static const char *const AB[3] = {"128k", "192k", "320k"};
+        mlt_properties_set(cp, "f", s->format == RE_EXPORT_WAV ? "wav" : "mp3");
+        mlt_properties_set_int(cp, "vn", 1);
+        mlt_properties_set(cp, "acodec", vcodec);
+        if (s->format == RE_EXPORT_MP3)
+            mlt_properties_set(cp, "ab", AB[q]);
+        goto sound;
+    }
     mlt_properties_set_int(cp, "width", w);
     mlt_properties_set_int(cp, "height", h);
     mlt_properties_set(cp, "f", "mp4");
@@ -167,7 +197,7 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
     if (!strcmp(vcodec, "libx264")) {
         static const int CRF[3] = {28, 23, 19};
         mlt_properties_set(cp, "vpreset", "veryfast");
-        mlt_properties_set_int(cp, "crf", CRF[s->quality < 0 ? 0 : s->quality > 2 ? 2 : s->quality]);
+        mlt_properties_set_int(cp, "crf", CRF[q]);
     } else {
         snprintf(v, sizeof(v), "%dk", re_export_bitrate(w, h, fps, s->quality) / 1000);
         mlt_properties_set(cp, "vb", v);
@@ -176,6 +206,7 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
     }
     mlt_properties_set(cp, "acodec", "aac");
     mlt_properties_set(cp, "ab", s->quality == RE_EXPORT_HIGH ? "192k" : "160k");
+sound:
     mlt_properties_set_int(cp, "frequency", 48000);
     mlt_properties_set_int(cp, "channels", 2);
     mlt_properties_set(cp, "rescale", "bilinear");
@@ -216,19 +247,24 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
     return r->done;
 }
 
-/* The file has a video stream (MLT leaves out a video codec that won't
-   open, and writes the sound alone) */
-static int has_video(const char *file)
+/* The file has a stream of that type (MLT leaves out a video codec that
+   won't open, and writes the sound alone) */
+static int has_stream(const char *file, enum AVMediaType type)
 {
     AVFormatContext *fc = NULL;
     int v = 0;
     if (avformat_open_input(&fc, file, NULL, NULL) == 0) {
         if (avformat_find_stream_info(fc, NULL) >= 0)
             for (unsigned i = 0; i < fc->nb_streams; i++)
-                v |= fc->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO;
+                v |= fc->streams[i]->codecpar->codec_type == type;
         avformat_close_input(&fc);
     }
     return v;
+}
+
+static int has_video(const char *file)
+{
+    return has_stream(file, AVMEDIA_TYPE_VIDEO);
 }
 
 static long size_of(const char *file)
@@ -320,8 +356,15 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
     }
     run r = {NULL, 0, 0, 0, progress, stop, ctx};
     const char *codecs[3];
-    int n = 0;
-    if (s->vcodec) {
+    int n = 0, sound = s->format == RE_EXPORT_WAV || s->format == RE_EXPORT_MP3;
+    if (sound) {
+        codecs[n++] = s->format == RE_EXPORT_WAV ? "pcm_s16le" : "libmp3lame";
+        if (!has_encoder(codecs[0])) {
+            snprintf(err, errsize, "this FFmpeg has no %s encoder", codecs[0]);
+            re_project_close(p);
+            return -1;
+        }
+    } else if (s->vcodec) {
         codecs[n++] = s->vcodec;
     } else {
         if (s->hardware && has_encoder("h264_encvchiq"))
@@ -354,7 +397,7 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
             fflush(stdout);
             continue;
         }
-        if (r.stopped || (made > 0 && size_of(out) > 0 && has_video(out)))
+        if (r.stopped || (made > 0 && size_of(out) > 0 && (sound ? has_stream(out, AVMEDIA_TYPE_AUDIO) : has_video(out))))
             break; /* (made: done, or stopped) */
     }
     double secs = (double) (clock() - t0) / CLOCKS_PER_SEC;
@@ -371,8 +414,9 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
         remove(out);
         return -1;
     }
-    if (made < total || size_of(out) <= 0 || !has_video(out)) {
-        snprintf(err, errsize, "the video couldn't be made (%s: %d of %d frames)", used, made < 0 ? 0 : made, total);
+    if (made < total || size_of(out) <= 0 || !(sound ? has_stream(out, AVMEDIA_TYPE_AUDIO) : has_video(out))) {
+        snprintf(err, errsize, "the %s couldn't be made (%s: %d of %d frames)", sound ? "sound" : "video", used,
+                 made < 0 ? 0 : made, total);
         remove(out);
         return -1;
     }
@@ -450,15 +494,27 @@ int re_export_main(int argc, char **argv)
         argv[1] = argv[0];
         return re_export_main(argc - 1, argv + 1);
     }
+    int format = RE_EXPORT_MP4;
+    if (argc > 2 && !strncmp(argv[2], "-format ", 8)) { /* (the sound alone: exportbox.c) */
+        format = re_export_format_of(argv[2] + 8);
+        if (format < 0) {
+            printf("failed: no such format as %s\n", argv[2] + 8);
+            return 2;
+        }
+        argv[2] = argv[1];
+        argv[1] = argv[0];
+        argv++;
+        argc--;
+    }
     int proxy = argc > 1 && !strcmp(argv[1], "-proxy");
     if (argc < 4) {
-        printf("failed: usage: -export project out [height [quality [hardware [in out]]]], -proxy file out [hardware]\n"
+        printf("failed: usage: [-format wav|mp3] -export project out [height [quality [hardware [in out]]]], -proxy file out [hardware]\n"
                "  (-export ... in out 1: scaled as previews are; a first argument \"-decoders SPEC\": the hardware decoders this may open)\n");
         return 2;
     }
     re_export_settings s = {argc > 4 ? atoi(argv[4]) : 0, argc > 5 ? atoi(argv[5]) : RE_EXPORT_NORMAL,
                             argc > 6 ? atoi(argv[6]) : 0, NULL, argc > 8, argc > 8 ? atoi(argv[7]) : 0,
-                            argc > 8 ? atoi(argv[8]) : 0, 0, argc > 9 && atoi(argv[9])};
+                            argc > 8 ? atoi(argv[8]) : 0, 0, argc > 9 && atoi(argv[9]), format};
     if (re_mlt_start() < 0) {
         printf("failed: MLT couldn't start\n");
         return 2;

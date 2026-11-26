@@ -1313,9 +1313,10 @@ static void save(int x, int y)
 /* ---- the menu ------------------------------------------------------------------------------------ */
 
 
-static MENU(4) m_file = {"File", 7, 2, 7, 0, 300, 44, 0,
+static MENU(6) m_file = {"File", 7, 2, 7, 0, 420, 44, 0,
                          {{0, -1, IT("New")}, {0, -1, IT("Save           F3")}, {2, -1, IT("Save as...")},
-                          {0x80, -1, IT("Export...      ^E")}}};
+                          {2, -1, IT("Export...      ^E")}, {0, -1, IT("Save frame as PNG...")},
+                          {0x80, -1, IT("Save frame as sprite...")}}};
 /* (the Edit menu's items: E_ */
 enum { E_UNDO, E_REDO, E_CUT, E_COPY, E_PASTE, E_SPLIT, E_TRIM_START, E_TRIM_END, E_ROLL, E_DISSOLVE, E_FADE_IN,
        E_FADE_OUT, E_DELETE, E_DELETE_GAP, E_EXTRACT, E_LIFT, E_CLEAR, E_TITLE, E_FREEZE, E_FILL, E_COUNT, E_NORMALISE, E_N };
@@ -1394,6 +1395,8 @@ void app_menu(int x, int y)
     menu_shade(&m_file.item[1].iflags, !has);
     menu_shade(&m_file.item[2].iflags, !has);
     menu_shade(&m_file.item[3].iflags, !has);
+    menu_shade(&m_file.item[4].iflags, !has);
+    menu_shade(&m_file.item[5].iflags, !has);
     menu_shade(&m_edit.item[E_UNDO].iflags, !A.proj || !re_project_can_undo(A.proj));
     menu_shade(&m_edit.item[E_REDO].iflags, !A.proj || !re_project_can_redo(A.proj));
     re_item sel;
@@ -1552,6 +1555,8 @@ static void menu_select(int *b)
             sb_open(menu_x, menu_y);
         } else if (b[1] == 3) {
             ex_open();
+        } else if (b[1] == 4 || b[1] == 5) {
+            sb_open_frame(menu_x, menu_y, b[1] == 5);
         }
         break;
     case 1: /* Edit */

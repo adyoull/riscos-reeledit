@@ -312,3 +312,63 @@ int re_sprite_rgba(const char *file, int index, uint8_t **rgba, int *width, int 
     free(d);
     return ok;
 }
+
+/* ---- writing --------------------------------------------------------------------------------------- */
+
+static void put_word(uint8_t *p, uint32_t v)
+{
+    p[0] = v & 0xFF;
+    p[1] = (v >> 8) & 0xFF;
+    p[2] = (v >> 16) & 0xFF;
+    p[3] = v >> 24;
+}
+
+int re_sprite_write_rgba(const char *file, const char *name, const uint8_t *rgba, int width, int height)
+{
+    /* A sprite file is a sprite area without its first word: the count,
+       the first sprite's offset and the free space's (each counted from
+       the area's start, so 4 more than in the file); then the sprite: its
+       size, name (12 bytes, zero-padded), width in words less one, height
+       less one, the first and last bits used, the image's and mask's
+       offsets (the same: no mask), the mode word; then the rows, each
+       pixel a word 0x00BBGGRR */
+    if (width <= 0 || height <= 0 || !rgba)
+        return -1;
+    size_t image = (size_t) width * height * 4, sprite = 44 + image, total = 12 + sprite;
+    uint8_t *b = malloc(total);
+    if (!b)
+        return -1;
+    memset(b, 0, 56);
+    put_word(b, 1);
+    put_word(b + 4, 16);
+    put_word(b + 8, (uint32_t) (16 + sprite));
+    uint8_t *s = b + 12;
+    put_word(s, (uint32_t) sprite);
+    for (int i = 0; i < 12 && name[i]; i++)
+        s[4 + i] = (uint8_t) (name[i] >= 'A' && name[i] <= 'Z' ? name[i] + 32 : name[i]);
+    put_word(s + 16, (uint32_t) width - 1);
+    put_word(s + 20, (uint32_t) height - 1);
+    put_word(s + 24, 0);
+    put_word(s + 28, 31);
+    put_word(s + 32, 44);
+    put_word(s + 36, 44);
+    put_word(s + 40, (6u << 27) | (90u << 14) | (90u << 1) | 1u); /* (32bpp, 90 x 90 dpi) */
+    uint8_t *d = s + 44;
+    for (size_t i = 0; i < (size_t) width * height; i++) { /* (the rows top first, as RGBA's) */
+        d[i * 4] = rgba[i * 4];
+        d[i * 4 + 1] = rgba[i * 4 + 1];
+        d[i * 4 + 2] = rgba[i * 4 + 2];
+        d[i * 4 + 3] = 0;
+    }
+    FILE *f = fopen(file, "wb");
+    int r = -1;
+    if (f) {
+        r = fwrite(b, 1, total, f) == total ? 0 : -1;
+        if (fclose(f))
+            r = -1;
+        if (r)
+            remove(file);
+    }
+    free(b);
+    return r;
+}

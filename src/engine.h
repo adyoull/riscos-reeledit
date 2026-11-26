@@ -144,6 +144,13 @@ int re_engine_poll(re_engine *e);
 
 void re_engine_get_stats(re_engine *e, re_engine_stats *stats);
 
+/* The frame at position as a picture to keep (File > Save frame): RGBA,
+   width x height (0, 0: the project's size, its shape on the screen),
+   made as an export makes it (full size, not a preview's quick scaling).
+   *rgba is malloc'd (the caller frees it), *w and *h its size. 0, or -1.
+   What's played next is fetched afresh. */
+int re_engine_grab(re_engine *e, int position, int width, int height, uint8_t **rgba, int *w, int *h);
+
 #ifdef __cplusplus
 }
 #endif
