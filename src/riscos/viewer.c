@@ -2254,7 +2254,7 @@ int reeledit_main(int argc, char **argv)
         if (A.proj && re_project_changes(A.proj) != V.changes)
             app_edited();
         int ev, busy = (A.e && re_engine_busy(A.e)) || tl_scrubbing() || V.ms /* (scrubbing: the pointer followed) */
-                       || in_dragging()
+                       || in_dragging() || vd_dragging()
                        || pv_busy(); /* (thumbnails and waveforms to make) */
         px_tick(); /* (a proxy or render that has said nothing for long: stopped) */
         rr_tick();
@@ -2288,6 +2288,8 @@ int reeledit_main(int argc, char **argv)
                 tl_scrub_tick();
             if (in_dragging())
                 in_drag_tick();
+            if (vd_dragging())
+                vd_drag_tick();
             if (V.ms)
                 measure_tick();
             if (A.e)

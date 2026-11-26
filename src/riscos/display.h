@@ -41,6 +41,8 @@ int re_display_check_covered(void);
    colour order; the screen's eigen factors, and whether its colours are
    TRGB (else TBGR: R in the low byte) */
 int re_display_sprite_mode(void);
+/* The table OS_SpriteOp needs to draw that sprite on a screen of 256 colours or fewer (NULL: none needed) */
+void *re_display_table(void);
 void re_display_screen(int *xeig, int *yeig, int *trgb);
 
 /* Frees the sprite and the overlay. */

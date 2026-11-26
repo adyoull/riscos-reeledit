@@ -11,6 +11,7 @@
 
 #define OS_Byte                0x06
 #define OS_SpriteOp            0x2E
+#define ColourTrans_GenerateTable 0x40763
 #define OS_ReadModeVariable    0x35
 #define OS_SWINumberFromString 0x39
 #define OS_ReadMonotonicTime   0x42

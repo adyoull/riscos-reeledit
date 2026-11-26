@@ -4284,15 +4284,26 @@ static int script(int *b, int mask)
     case 5092: {
         pic_box pr;
         app_picture_box(&pr);
-        int w = last_drag[4] - last_drag[2], h = last_drag[5] - last_drag[3];
-        CHECK(drags == mark2_reports + 1 && last_drag[1] == 5 && w > (pr.x1 - pr.x0) / 3 && last_drag[6] == pr.x0
-                  && last_drag[9] == pr.y1 && re_test_ov_selected() == mark,
-              "viewer drag: Wimp_DragBox %d (type %d, %dx%d, kept to %d..%d), selected %d", drags - mark2_reports,
-              last_drag[1], w, h, last_drag[6], last_drag[8], re_test_ov_selected());
+        int pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
+        CHECK(drags == mark2_reports + 1 && last_drag[1] == 7 && last_drag[6] == pr.x0 && last_drag[9] == pr.y1 - 1
+                  && re_test_ov_selected() == mark,
+              "viewer drag: Wimp_DragBox %d (type %d, kept to %d..%d, %d..%d), selected %d", drags - mark2_reports,
+              last_drag[1], last_drag[6], last_drag[8], last_drag[7], last_drag[9], re_test_ov_selected());
+        next(5140);
+        /* the pointer a quarter of the picture to the left and up (the overlay, half the size, in the middle: to the
+           top left), a null event */
+        ptr[0] = (pr.x0 + pr.x1) / 2 - pw / 4; ptr[1] = (pr.y0 + pr.y1) / 2 + ph / 4; ptr[2] = 0; ptr[3] = VIEWER;
+        ptr[4] = -1;
+        return 0;
+    }
+    case 5140: { /* (followed as it goes: there already) */
+        re_overlay o;
+        re_project_overlay(re_test_project(), mark, &o);
+        CHECK(o.place == RE_PLACE_FREE && o.x <= 2 && o.y <= 2, "viewer drag: followed: place %d at %d,%d", o.place,
+              o.x, o.y);
         next(5093);
         memset(b, 0, 16);
-        b[0] = pr.x0; b[1] = pr.y1 - h; b[2] = pr.x0 + w; b[3] = pr.y1; /* (the box's end: the top left) */
-        return 7;
+        return 7; /* (the drag's end: where the pointer is) */
     }
     case 5093: {
         if (nulls)
@@ -4322,10 +4333,13 @@ static int script(int *b, int mask)
         pic_box pr;
         app_picture_box(&pr);
         int pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
-        CHECK(last_drag[1] == 6, "viewer drag: the corner: Wimp_DragBox type %d", last_drag[1]);
+        CHECK(last_drag[1] == 7, "viewer drag: the corner: Wimp_DragBox type %d", last_drag[1]);
         next(5096);
+        /* the pointer 60% across and 80% down the picture from the overlay's top left (a quarter in from the
+           picture's): the bigger, 80% */
+        ptr[0] = pr.x0 + pw / 4 + pw * 3 / 5; ptr[1] = pr.y1 - ph / 4 - ph * 4 / 5; ptr[2] = 0; ptr[3] = VIEWER;
+        ptr[4] = -1;
         memset(b, 0, 16);
-        b[0] = last_drag[2]; b[1] = last_drag[3]; b[2] = last_drag[2] + pw * 4 / 5; b[3] = last_drag[3] - ph * 4 / 5;
         return 7;
     }
     case 5096: {

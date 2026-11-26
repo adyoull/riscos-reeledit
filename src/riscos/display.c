@@ -457,6 +457,50 @@ static int sprite_make(int w, int h)
     return 0;
 }
 
+/* For a screen of 256 colours or fewer: the table that turns the 32bpp
+   sprite's colours into the screen's (ColourTrans_GenerateTable: 32K
+   entries, by the colour's top 5 bits of each). Without it a deep sprite
+   isn't drawn at all in those modes: the Viewer and the thumbnails stayed
+   black. NULL in deeper modes (the OS converts) or if it can't be made. */
+static struct
+{
+    void *t;
+    int made;
+} table;
+
+void *re_display_table(void)
+{
+    if (table.made)
+        return table.t;
+    table.made = 1;
+    if (D.log2bpp > 3)
+        return NULL;
+    _kernel_swi_regs r;
+    r.r[0] = re_display_sprite_mode();
+    r.r[1] = -1; /* (its own colours) */
+    r.r[2] = -1; /* the screen's mode */
+    r.r[3] = -1; /* and palette */
+    r.r[4] = 0;  /* (its size first) */
+    r.r[5] = 0;
+    if (ro_swi(ColourTrans_GenerateTable, &r) || r.r[4] <= 0)
+        return NULL;
+    table.t = malloc((size_t) r.r[4]);
+    if (!table.t)
+        return NULL;
+    r.r[0] = re_display_sprite_mode();
+    r.r[1] = -1;
+    r.r[2] = -1;
+    r.r[3] = -1;
+    r.r[4] = (intptr_t) table.t;
+    r.r[5] = 0;
+    if (ro_swi(ColourTrans_GenerateTable, &r)) {
+        free(table.t);
+        table.t = NULL;
+    }
+    lg("screen: %s colour table for the pictures", table.t ? "a" : "no");
+    return table.t;
+}
+
 int re_display_sprite_mode(void)
 {
     int mode = 1 | ((180 >> D.xeig) << 1) | ((180 >> D.yeig) << 14) | (6 << 27); /* 32bpp TBGR */
@@ -558,7 +602,7 @@ static void draw_rects(int *b, int more, int redraw)
             r.r[4] = oy + D.pic.y1 - (D.spr_rows << D.yeig);
             r.r[5] = 0; /* overwrite */
             r.r[6] = 0; /* no scaling: the sprite's dpi is the screen's */
-            r.r[7] = 0;
+            r.r[7] = (intptr_t) re_display_table(); /* (256 colours or fewer: the table; else none) */
             ro_swi(OS_SpriteOp, &r);
         }
         if (redraw && ov.shown && ov.win == b[0] && c.x0 < c.x1 && c.y0 < c.y1) {
@@ -614,6 +658,9 @@ void re_display_mode_changed(void)
     ov.failed = 0;
     read_screen();
     sprite_free();
+    free(table.t); /* (made again for the new mode when wanted) */
+    table.t = NULL;
+    table.made = 0;
 }
 
 void re_display_place(int window, ro_box pic)

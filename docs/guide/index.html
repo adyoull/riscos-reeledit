@@ -52,7 +52,7 @@ a { color:#1f5fa8; }
 <h1>ReelEdit User Guide</h1>
 <p>Editing video on RISC OS</p>
 <p>Start here if you've never edited video before. If you have, the Technical Stuff boxes and Part V are for you.</p>
-<span class="badge">ReelEdit 0.3 Beta 3</span>
+<span class="badge">ReelEdit 0.3 Beta 3 and later</span>
 </div>
 </header>
 <main>
@@ -277,6 +277,16 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <h4>Snapping</h4>
 <p>When <b>snapping</b> is on, the playhead jumps to a cut if you click or drag near one, so you land exactly on the first frame of a clip. Press <kbd>N</kbd> or click <b>Snap</b> to turn it on or off.</p>
 
+<h4>Markers</h4>
+<p>In a long project it helps to label places on the Timeline: the start of each scene, or a beat in the music you want to cut on. Put the playhead there and press <kbd>M</kbd>. An orange flag called "Marker 1" appears on the ruler. Press <kbd>M</kbd> again at the same place to take it away.</p>
+<figure><img src="images/markers.png" alt="Two markers on the ruler"><figcaption>Two markers on the ruler, at about 4 and 12 seconds.</figcaption></figure>
+<ul>
+<li><kbd>[</kbd> and <kbd>]</kbd> jump the playhead to the previous and next marker.</li>
+<li>To give a marker a name of your own, put the playhead on it and choose <b>Play &gt; Marker's name</b>. Type the name and press Return.</li>
+<li>When snapping is on, the playhead and anything you drag also snap to markers.</li>
+</ul>
+<div class="box rem"><b class="label">REMEMBER</b>A marker marks a time, not a clip. If you move clips about, the markers stay where they are. Markers are saved with the project (as Shotcut saves its markers), and Undo takes them back like any other edit.</div>
+
 <h3 class="chapter" id="ch6"><span>6</span> Cutting, trimming and moving</h3>
 <p class="intro">These are the edits you'll use most.</p>
 
@@ -300,6 +310,7 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 
 <h4>Moving</h4>
 <p>Drag a clip by its middle, well away from its ends (near an end you'll trim it instead). A white line shows which cut it will go to, and it goes there when you let go.</p>
+<p>The pointer shows what a drag will do before you press the button: two arrows pointing left and right at an end (trim), four arrows over the middle (move), and <b>][</b> at an end while you hold Ctrl (roll; see below). If you drag towards the left or right edge of the Timeline, it scrolls so you can keep going.</p>
 
 <h4>Deleting</h4>
 <p><kbd>Delete</kbd> (or the <b>Delete</b> button) removes the selected clip, and the clips after it move up to fill the space. <kbd>Shift-Delete</kbd> (or clicking Delete with Adjust) leaves a black gap instead.</p>
@@ -422,6 +433,17 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/effect-sketch.png" alt="A clip with the Sketch effect"><figcaption>clipb with Effect set to Sketch: the test card drawn as lines. The red and yellow square is a green screen overlay on V2, which the effect doesn't touch.</figcaption></figure>
 <p>A clip has one effect at a time, as well as its colour settings. Choose <b>None</b> to take it off. (Reset the colour leaves the effect alone.)</p>
 
+<h4>Film looks from LUT files</h4>
+<p>Many film looks, and the corrections for cameras that film in a flat "log" style, come as <b>.cube</b> files (3D LUTs, or look-up tables). On RISC OS their names end in <code>/cube</code>. To use one, select a clip and drag the file from a Filer window on to the Inspector, or drag it straight on to a clip on the Timeline.</p>
+<figure><img src="images/inspector-lut.png" alt="A clip with a warm LUT"><figcaption>A clip with WarmLook/cube on it: warmer reds, softer blues. The Colour page shows the LUT's name and its Strength.</figcaption></figure>
+<ul>
+<li><b>Strength</b> mixes the look with the clip as it was filmed. Many looks are a little strong at 100%; try 60% to 80%.</li>
+<li><b>Take off the LUT</b> removes it. To change to another, just drag the other file in.</li>
+<li>The LUT works together with the sliders and the Look above it. A clip keeps its LUT when you split it, change its speed or copy it, and through a dissolve.</li>
+</ul>
+<div class="box warn"><b class="label">WARNING</b>The project remembers where the LUT file is, so keep it with your project. If you move or delete the file, the clip is shown without the look.</div>
+<div class="box tech"><b class="label">TECHNICAL STUFF</b>ReelEdit reads 3D and 1D .cube files, with a domain if they give one. A file that isn't complete is refused with a message saying why. The LUT is saved as FFmpeg's <code>lut3d</code> filter (<code>avfilter.lut3d</code>, as Shotcut's LUT (3D) filter saves it), so Shotcut shows the same look; Strength is ReelEdit's own and Shotcut leaves it out. ReelEdit doesn't run FFmpeg's filter: when the file is first read it makes a table of 33 × 33 × 33 colours in the Viewer's own picture format, so each pixel needs only one look-up and no conversion to RGB and back.</div>
+
 <h4>Colour clips</h4>
 <p>A plain colour fills a gap nicely: black before a title, or a colour behind some words. Put the playhead where you want it and choose <b>Edit &gt; Colour clip at the playhead</b>. A black clip two seconds long goes in there and is selected. Choose its colour from <b>Fill</b> in the Inspector:</p>
 <figure><img src="images/inspector-fill.png" alt="The Inspector for a colour clip"><figcaption>A colour clip with Fill set to Blue.</figcaption></figure>
@@ -455,6 +477,16 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <li><b>Normalise the level</b> sets the Volume so that the loud parts come to just below the top. It works from the waveform, so wait for that to be drawn first.</li>
 </ul>
 <p>To even out a whole film, choose <b>Edit &gt; Normalise all the sound</b>. That does every clip and every sound on the audio tracks in one go, and one Undo puts them all back.</p>
+<h4>Changing the volume as it plays</h4>
+<p>Sometimes the level needs to change part way through: music that should dip while someone speaks, then come back up. That's what <b>volume keys</b> are for. They work on a clip's sound, a video on V2, or a sound on an audio track.</p>
+<ol>
+<li>Select it, open the Sound page, and put the playhead where the change should be complete.</li>
+<li>Click <b>Volume keys</b> so that it says <b>On</b>. ReelEdit makes two keys at the current level: one at the start and one at the playhead.</li>
+<li>Drag the <b>Volume</b> slider. The new level goes into the key at the playhead.</li>
+<li>Move the playhead and set the Volume again to add another key.</li>
+</ol>
+<figure><img src="images/volume-keys.png" alt="Volume keys on a clip"><figcaption>Three volume keys: the level dips at about 4 seconds and is back to 0 dB at 10 seconds. The yellow line along the bottom of the clip shows the level, with a dot at each key.</figcaption></figure>
+<p>The level changes smoothly from one key to the next. <b>Next volume key</b> jumps the playhead from key to key, and <b>Delete this volume key</b> takes away the one at the playhead. Click <b>Volume keys</b> again to turn them off and go back to a single level.</p>
 <h4>Evening out the loudness as it plays</h4>
 <p>Normalising sets each clip's level once. If the sound gets louder and quieter within a clip, ReelEdit can keep adjusting it while the film plays. Click an empty part of the Timeline (or press <kbd>Ctrl-Z</kbd>) so that nothing is selected. The Inspector then shows the settings for <b>the whole film</b>:</p>
 <figure><img src="images/inspector-loudness.png" alt="The Inspector with nothing selected"><figcaption>Loudness for the whole film, set for the web.</figcaption></figure>
@@ -480,7 +512,7 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/overlay-place.png" alt="The Overlay menu with Place open"><figcaption>Overlay &gt; Place.</figcaption></figure>
 <table>
 <tr><th>Item</th><th>What it does</th></tr>
-<tr><td>Place</td><td>Full frame, Centre, Top left, Top right, Bottom left, Bottom right or Lower third.</td></tr>
+<tr><td>Place</td><td>Full frame, Centre, Top left, Top right, Bottom left, Bottom right or Lower third. (After a drag in the Viewer it says Where dragged.)</td></tr>
 <tr><td>Size</td><td>How big a box it's fitted into, from 10% to 100% of the frame. It keeps its shape.</td></tr>
 <tr><td>Opacity</td><td>100%, 75%, 50% or 25%. Low settings are good for watermarks.</td></tr>
 <tr><td>Fade in / Fade out</td><td>A one-second fade.</td></tr>
@@ -490,6 +522,16 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 </table>
 <p>The Inspector has the same settings for the selected overlay, with sliders for Size and Opacity, so you can choose any value (an opacity of 60%, say) and watch the Viewer as you drag.</p>
 <figure><img src="images/inspector-overlay.png" alt="The Inspector for an overlay"><figcaption>A logo at 41% of the frame and 61% opacity, set by dragging in the Inspector.</figcaption></figure>
+<h4>Dragging an overlay in the Viewer</h4>
+<p>You don't have to choose from the six places. Put the playhead on the overlay, then in the Viewer:</p>
+<ul>
+<li><b>Drag the picture</b> to move it anywhere in the frame (the pointer shows four arrows over it).</li>
+<li><b>Drag its bottom right corner</b> to make it bigger or smaller (the pointer shows a diagonal arrow there). It keeps its shape, and its top left corner stays where it is.</li>
+<li><b>Click it</b> to select it, so the Inspector shows its settings.</li>
+</ul>
+<p>The Viewer shows the overlay where it will be as you drag, and the whole drag is one edit for Undo. Its Place becomes <b>Where dragged</b>. A title can be moved this way too; its size comes from the Title window.</p>
+<figure><img src="images/overlay-dragged.png" alt="An overlay dragged to the bottom right"><figcaption>A picture on V2, made smaller from its corner and dragged to the bottom right.</figcaption></figure>
+<div class="box tip"><b class="label">TIP</b>With Keyframes on, dragging in the Viewer sets a keyframe at the playhead. Drag the overlay to one place at its start and another later on, and it glides between them.</div>
 <div class="box tip"><b class="label">TIP</b>If you choose a menu item with Adjust rather than Select, the menu stays open. You can then try Top left, Top right and Centre in turn and see each one in the Viewer.</div>
 <figure><img src="images/logo-top-right.png" alt="A logo placed top right"><figcaption>A logo in the top right corner.</figcaption></figure>
 <figure><img src="images/pip.png" alt="Picture in picture"><figcaption>Picture in picture: v2.mp4 on V2, shown in the bottom right of v1.mp4.</figcaption></figure>
@@ -522,13 +564,17 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <tr><td>Style</td><td>Plain, Shadow, Outline, On a box</td></tr>
 <tr><td>Lines</td><td>Left, Centred, Right</td></tr>
 <tr><td>Place</td><td>Centre, the four corners, Lower third</td></tr>
+<tr><td>Moves</td><td>Still; Typed (the letters appear one at a time); Rolled up (credits, from below the frame to above it); Slid in (from the left)</td></tr>
+<tr><td>Preset</td><td>Name caption, Big title, End credits, Typed caption, Slid-in caption: each sets the other buttons in one go</td></tr>
 </table>
-<p>Type one or two lines of text and click <b>Create</b>. (Return takes you to the second line; Return on the second line does the same as Create.) The title goes on the <b>titles row</b>, at the top of the Timeline, in the lower third of the picture, for 5 seconds. The titles row appears when you make your first title.</p>
+<figure><img src="images/title-presets.png" alt="The Title window's presets"><figcaption>The Preset menu. Choosing End credits sets the font, size, place and Moves for a credits roll.</figcaption></figure>
+<p>Type one or two lines of text and click <b>Create</b>. For more lines (end credits, say) type <kbd>|</kbd> where each new line should start: "Directed by|Andrew|Music by|Sam". (Return takes you to the second line; Return on the second line does the same as Create.) The title goes on the <b>titles row</b>, at the top of the Timeline, in the lower third of the picture, for 5 seconds. The titles row appears when you make your first title.</p>
 <p>Because titles have their own row, a title can be on screen at the same time as anything on V2. It's always shown on top, so you can put a caption over a logo or over a picture in picture.</p>
 <figure><img src="images/title-over-logo.png" alt="A title over a logo"><figcaption>A title on the titles row (top), over a logo on V2. In the Viewer, the title and the logo (top right) are both showing.</figcaption></figure>
 <div class="box rem"><b class="label">REMEMBER</b>Titles can't overlap each other, so a new title needs an empty part of the titles row at the playhead. If another title is there, or the playhead is at the end of the project, ReelEdit tells you there's no room.</div>
 <figure><img src="images/title-on-video.png" alt="A title over the video"><figcaption>"My Holiday" in Homerton Bold with a shadow, in the lower third.</figcaption></figure>
 <p>To change a title, press Menu over it and choose <b>Edit title…</b>. Make your changes and click <b>Change</b>. One press of <kbd>F8</kbd> undoes all of them.</p>
+<p>A title that moves does so over its whole length: a typed title finishes typing at 15 letters a second and then stays; a slid-in title takes a second to arrive; rolled credits take the title's whole length to pass, so make the title longer for slower credits.</p>
 <div class="box rem"><b class="label">REMEMBER</b>A title is an overlay, so you can move it, trim it, fade it and change its opacity like any other. The only difference is that its size is set in the Title window, not on the overlay menu.</div>
 
 <h4>A countdown</h4>
@@ -558,6 +604,18 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <p>The motion lasts the whole clip. If you trim the clip, it moves faster to fit; if you split it, each part does the whole motion.</p>
 <div class="box tip"><b class="label">TIP</b>Pan and zoom works on videos too, to make a close-up from a wide shot. If a busy part of the film stutters, use <b>Play &gt; Render previews</b> (<a href="#ch16">Chapter 16</a>) to watch it smoothly.</div>
 <div class="box rem"><b class="label">REMEMBER</b>The picture holds still during a dissolve: the clip before stays where it ended, and the clip after waits where it starts.</div>
+
+<h4>Cropping and turning</h4>
+<p>Under the motion settings, the Motion page has <b>Crop and turn</b>:</p>
+<figure><img src="images/crop-turn.png" alt="A clip turned and cropped"><figcaption>A clip turned 10 degrees, with 10% cropped off the top and bottom.</figcaption></figure>
+<ul>
+<li><b>Crop left</b>, <b>right</b>, <b>top</b> and <b>bottom</b> cut off up to 45% of each edge: a microphone poking into the shot, a black border, or just to get closer. What's left is made as big as fits in the frame, keeping its shape.</li>
+<li><b>Turn</b> turns the picture clockwise (to the right of the middle) or anticlockwise, up to half a turn. A few degrees straightens a sloping horizon.</li>
+<li><b>Turn a quarter clockwise</b> turns it by exactly 90 degrees each time you click. That's the fix for a phone video filmed on its side: it then stands upright, with black at either side.</li>
+<li><b>Reset the crop and turn</b> puts the picture back as it was filmed.</li>
+</ul>
+<div class="box tip"><b class="label">TIP</b>A turned picture leaves black triangles in the corners. Crop a little off each edge, or add a gentle Zoom in, to fill them.</div>
+<div class="box tech"><b class="label">TECHNICAL STUFF</b>Crop and turn is ReelEdit's own filter (<code>reeledit_framing</code>), so Shotcut leaves it out and shows the clip as filmed. It works before the pan and zoom, so a motion moves across the cropped picture. When you crop, ReelEdit asks for the picture bigger than the frame (up to the file's own size), so what's left stays sharp.</div>
 
 <h4>Freeze frames</h4>
 <p>To hold one moment of a video, put the playhead on that frame and press <kbd>F</kbd> (or choose <b>Edit &gt; Freeze the frame</b>). ReelEdit splits the clip there and puts in two seconds of that frame, held still. The rest of the clip carries on after it.</p>
@@ -641,14 +699,20 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/export-window.png" alt="The Export window"><figcaption>The Export window.</figcaption></figure>
 <table>
 <tr><th>Setting</th><th>Choices</th></tr>
+<tr><td>Preset</td><td>A quick way to set everything below: YouTube (1080p), Web (720p), Small file (480p), Archive (full size), Podcast (MP3) or Sound as it is (WAV). It says Custom once you change a setting yourself.</td></tr>
+<tr><td>Format</td><td>MP4 video, MP3 sound or WAV sound. The two sound formats export only the film's sound, with no picture: handy for a podcast, or to put the soundtrack into another program.</td></tr>
 <tr><td>Size</td><td>The project's own size, or 1080, 720, 480 or 360 lines. The shape of the picture stays the same.</td></tr>
-<tr><td>Quality</td><td>Small file, Normal or High.</td></tr>
+<tr><td>Quality</td><td>Small file, Normal or High. For MP3 these are 128, 192 and 320 kbit/s. WAV is always exact, so Quality is greyed out (and Size is greyed out for both sound formats).</td></tr>
 <tr><td>VideoCore encoder</td><td>Uses the Pi's hardware encoder, which is several times faster. It's greyed out if the hardware isn't available.</td></tr>
 </table>
 <p>Drag the file icon to a Filer window, or type a full file name and click <b>Export</b>. (The name you start with has no directory in it, so it needs one of these.) The export runs in the background, so you can carry on editing, and the window shows how far it has got. <b>Stop</b> cancels it and deletes the unfinished file.</p>
+<figure><img src="images/export-presets.png" alt="The Export window's presets"><figcaption>The Preset menu in the Export window.</figcaption></figure>
 <figure><img src="images/exporting.png" alt="Exporting"><figcaption>An export in progress: "Exporting: 14% (42 of 285 frames)".</figcaption></figure>
 <figure><img src="images/exported.png" alt="Exported"><figcaption>Finished: "Exported: holiday/mp4".</figcaption></figure>
 <div class="box tech"><b class="label">TECHNICAL STUFF</b>The file is an MP4 with H.264 video and AAC sound (48 kHz, stereo), with its index at the start so it can be streamed. It's encoded by the VideoCore (h264_encvchiq) if you tick the option, otherwise by libx264, or failing that MPEG-4 part 2. The three qualities use 0.07, 0.10 and 0.15 bits per pixel. The file is given RISC OS's AVI filetype (&amp;FB2), so Reel and other players already know it as a video and play it from a double-click; its name keeps "/mp4", so it plays on other computers too. ReelEdit runs the export as a separate task in a TaskWindow, working from a copy of the project, so anything you edit meanwhile doesn't affect it.</div>
+
+<h4>Saving a single frame</h4>
+<p>To use one moment of your film as a picture (a thumbnail for a video site, or a still for a poster), put the playhead on it and choose <b>File &gt; Save frame as PNG…</b> or <b>Save frame as sprite…</b>. Drag the icon to a Filer window. The picture is the frame as it appears in the film, with titles and overlays, at the project's full size.</p>
 
 <!-- ======================================================================= -->
 <h2 class="part" id="part5">Part V: The Part of Tens<small>Short lists for quick reference</small></h2>
@@ -709,6 +773,8 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <tr><td><kbd>Shift-Left</kbd> / <kbd>Shift-Right</kbd></td><td>A second back / forward</td></tr>
 <tr><td><kbd>Up</kbd> / <kbd>Down</kbd></td><td>Previous / next cut</td></tr>
 <tr><td><kbd>Home</kbd> / <kbd>Copy</kbd></td><td>Start / end</td></tr>
+<tr><td><kbd>M</kbd></td><td>Add a marker at the playhead (or take away the one there)</td></tr>
+<tr><td><kbd>[</kbd> / <kbd>]</kbd></td><td>Previous / next marker</td></tr>
 </table>
 <h4>Editing</h4>
 <table>
@@ -754,14 +820,22 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <tr><td>Drag</td><td>The white triangle at the bottom of a cut</td><td>Make a dissolve as long as the drag</td></tr>
 <tr><td>Drag</td><td>The edge of a fade box, or the end of a dissolve</td><td>Make it longer or shorter</td></tr>
 <tr><td>Menu</td><td>A clip, overlay or sound</td><td>Its menu</td></tr>
+<tr><td>Drag</td><td>A .cube file on to a clip</td><td>Put the LUT on it</td></tr>
+</table>
+<h4>The mouse in the Viewer</h4>
+<table>
+<tr><th>Action</th><th>Where</th><th>Result</th></tr>
+<tr><td>Click</td><td>An overlay or title at the playhead</td><td>Select it</td></tr>
+<tr><td>Drag</td><td>Its middle</td><td>Move it</td></tr>
+<tr><td>Drag</td><td>Its bottom right corner</td><td>Make it bigger or smaller</td></tr>
 </table>
 <h4>The menus</h4>
-<figure><img src="images/file-menu.png" alt="File menu"><figcaption>File: New, Save, Save as…, Export…</figcaption></figure>
-<figure><img src="images/play-menu.png" alt="Play menu"><figcaption>Play: playing, the marks, and render previews.</figcaption></figure>
+<figure><img src="images/file-menu.png" alt="File menu"><figcaption>File: New, Save, Save as…, Export…, and saving the frame at the playhead as a PNG or a sprite.</figcaption></figure>
+<figure><img src="images/play-menu.png" alt="Play menu"><figcaption>Play: playing, the marks, render previews, and markers.</figcaption></figure>
 <figure><img src="images/view-menu.png" alt="View menu"><figcaption>View: zoom, Attach the Timeline, Snapping, Viewer size, Clips…, Use proxies and Inspector. (This picture was taken before the Inspector was added.)</figcaption></figure>
 <figure><img src="images/info-window.png" alt="Video information"><figcaption>Video information, from the main menu or a clip's menu: details of the selected clip and of the project.</figcaption></figure>
 
-<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3. The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed.</p>
+<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test65). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
 </main>
 </body>
 </html>

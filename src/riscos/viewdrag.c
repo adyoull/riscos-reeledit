@@ -8,12 +8,15 @@
  *   click it                                 selected (the Inspector shows it)
  *
  * The overlay under the pointer is the top one at the playhead: a title
- * over V2's. Playing stops. The Wimp draws the box being dragged (a fixed
- * box, Wimp_DragBox 5, or a rubber box from its top left, 6), kept within
- * the picture; at its end the overlay's place becomes "Where dragged"
- * (RE_PLACE_FREE, its top left and size as % of the frame:
- * re_project_overlay_move), one undo. An overlay with keyframes gets a
- * keyframe at the playhead instead, as the Inspector's settings do.
+ * over V2's. Playing stops. The drag is followed on null events
+ * (Wimp_DragBox 7: the pointer kept in the picture), the overlay moved or
+ * sized as it goes, so the Viewer shows it where it will be. (The Wimp's
+ * own boxes, 5 and 6, were tried first: on RISC OS 5 a rubber box's
+ * corners didn't follow the pointer as its documentation suggests.) Its
+ * place becomes "Where dragged" (RE_PLACE_FREE, its top left and size as %
+ * of the frame: re_project_overlay_move), one undo for the whole drag. An
+ * overlay with keyframes gets a keyframe at the playhead instead, as the
+ * Inspector's settings do.
  *
  * The pointer shows it before you press (pointers.c): four arrows over an
  * overlay, a diagonal arrow at its corner.
@@ -33,7 +36,10 @@ static struct
     int dragging;   /* 0, 1 moving, 2 resizing */
     int ov, frame;  /* the overlay, and the playhead's frame (from its start) */
     int over;       /* the pointer's over the Viewer */
-} D = {0, -1, 0, 0};
+    int px, py;     /* where the drag began (screen) */
+    int box[4];     /* the overlay's box then (screen: x0, y0, x1, y1) */
+    int last[3];    /* x, y (tenths of a %) and size last set (-1: as it was) */
+} D = {0, -1, 0, 0, 0, 0, {0}, {0}};
 
 int vd_dragging(void)
 {
@@ -91,44 +97,53 @@ int vd_click(int *b)
     int resize = at_corner(b[0], b[1], box, i);
     int d[10];
     _kernel_swi_regs r;
-    d[0] = -1; /* (the screen's) */
-    if (resize) { /* a rubber box from its top left */
-        d[1] = 6;
-        d[2] = box[0]; d[3] = box[3]; d[4] = box[2]; d[5] = box[1];
-    } else { /* the box, moved */
-        d[1] = 5;
-        d[2] = box[0]; d[3] = box[1]; d[4] = box[2]; d[5] = box[3];
-    }
-    d[6] = pic.x0; d[7] = pic.y0; d[8] = pic.x1; d[9] = pic.y1;
+    d[0] = -1;
+    d[1] = 7; /* (a drag the program follows: the pointer kept in the picture) */
+    d[2] = d[4] = b[0];
+    d[3] = d[5] = b[1];
+    d[6] = pic.x0; d[7] = pic.y0; d[8] = pic.x1 - 1; d[9] = pic.y1 - 1;
     r.r[1] = (intptr_t) d;
     if (ro_swi(Wimp_DragBox, &r))
         return 1;
     D.dragging = resize ? 2 : 1;
     D.ov = i;
     D.frame = app_position() - o.start;
+    D.px = b[0];
+    D.py = b[1];
+    memcpy(D.box, box, sizeof(D.box));
+    D.last[0] = D.last[1] = D.last[2] = -9999;
+    re_project_begin(A.proj); /* (one undo for the whole drag) */
     app_log("viewer: %s overlay %d", resize ? "resizing" : "moving", i);
     return 1;
 }
 
-void vd_drag_end(int *b)
+/* The overlay where the pointer (sx, sy) has taken it: moved by as much as the pointer has, or (resizing) its
+   bottom right corner at the pointer, its top left where it was; kept in the picture. 1 if it changed. */
+static int follow(int sx, int sy)
 {
     ro_box pr;
-    int kind = D.dragging;
-    D.dragging = 0;
     re_overlay o;
-    if (!kind || !A.proj || !app_picture_box(&pr) || re_project_overlay(A.proj, D.ov, &o))
-        return;
-    int x0 = b[0] < b[2] ? b[0] : b[2], x1 = b[0] < b[2] ? b[2] : b[0];
-    int y0 = b[1] < b[3] ? b[1] : b[3], y1 = b[1] < b[3] ? b[3] : b[1];
+    if (!D.dragging || !A.proj || !app_picture_box(&pr) || re_project_overlay(A.proj, D.ov, &o))
+        return 0;
     double pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
-    int x = (int) ((x0 - pr.x0) * 1000 / pw + 0.5), y = (int) ((pr.y1 - y1) * 1000 / ph + 0.5);
-    int size = -1;
-    if (kind == 2) { /* (its size: the bigger of its width and height, as % of the frame's) */
-        double sw = (x1 - x0) * 100 / pw, sh = (y1 - y0) * 100 / ph;
+    int x0 = D.box[0], top = D.box[3], size = -1;
+    if (D.dragging == 1) { /* (moved) */
+        int w = D.box[2] - D.box[0], h = D.box[3] - D.box[1];
+        x0 += sx - D.px;
+        top += sy - D.py;
+        x0 = x0 + w > pr.x1 ? pr.x1 - w : x0;
+        x0 = x0 < pr.x0 ? pr.x0 : x0;
+        top = top - h < pr.y0 ? pr.y0 + h : top;
+        top = top > pr.y1 ? pr.y1 : top;
+    } else { /* (its size: the bigger of its width and height, as % of the frame's) */
+        double sw = (sx - x0) * 100 / pw, sh = (top - sy) * 100 / ph;
         size = (int) ((sw > sh ? sw : sh) + 0.5);
         size = size < 5 ? 5 : size > 100 ? 100 : size;
     }
-    int done;
+    int x = (int) ((x0 - pr.x0) * 1000 / pw + 0.5), y = (int) ((pr.y1 - top) * 1000 / ph + 0.5);
+    if (x == D.last[0] && y == D.last[1] && size == D.last[2])
+        return 0;
+    D.last[0] = x, D.last[1] = y, D.last[2] = size;
     if (o.keys) { /* (a keyframe at the playhead, as the Inspector sets one) */
         re_okey v;
         re_project_overlay_at_frame(A.proj, D.ov, D.frame, &v);
@@ -138,14 +153,44 @@ void vd_drag_end(int *b)
         v.y = y;
         if (size > 0)
             v.size = size;
-        done = re_project_overlay_key_set(A.proj, D.ov, &v);
-    } else {
-        done = re_project_overlay_move(A.proj, D.ov, x, y, size);
+        return re_project_overlay_key_set(A.proj, D.ov, &v);
     }
-    app_log("viewer: overlay %d to %d.%d%%, %d.%d%%, size %d (%s)", D.ov, x / 10, x % 10, y / 10, y % 10, size,
-            done ? "moved" : "as it was");
-    if (done)
-        app_edited();
+    return re_project_overlay_move(A.proj, D.ov, x, y, size);
+}
+
+static int pointer_at(int *sx, int *sy)
+{
+    int p[5];
+    _kernel_swi_regs r;
+    r.r[1] = (intptr_t) p;
+    if (ro_swi(Wimp_GetPointerInfo, &r))
+        return -1;
+    *sx = p[0];
+    *sy = p[1];
+    return 0;
+}
+
+void vd_drag_tick(void)
+{
+    int sx, sy;
+    if (D.dragging && !pointer_at(&sx, &sy) && follow(sx, sy))
+        app_edited_dragging(); /* (the Viewer shows it where it is now) */
+}
+
+void vd_drag_end(int *b)
+{
+    (void) b; /* (a point's drag: where the pointer is) */
+    int sx, sy, kind = D.dragging;
+    if (!kind)
+        return;
+    if (!pointer_at(&sx, &sy))
+        follow(sx, sy);
+    D.dragging = 0;
+    if (A.proj)
+        re_project_end(A.proj);
+    app_log("viewer: overlay %d to %d.%d%%, %d.%d%%, size %d", D.ov, D.last[0] / 10, D.last[0] % 10,
+            D.last[1] / 10, D.last[1] % 10, D.last[2]);
+    app_edited();
 }
 
 /* ---- the pointer's shape over the picture (pointers.c) ---- */

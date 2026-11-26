@@ -210,7 +210,7 @@ int pv_thumb(const char *file, int frame, int x, int y1, int h_os, const ro_box 
     r.r[4] = (y1 - h) - ((P.spr_rows - (c / COLS + 1) * P.th) << P.yeig);
     r.r[5] = 0;
     r.r[6] = 0;
-    r.r[7] = 0;
+    r.r[7] = (intptr_t) re_display_table(); /* (256 colours or fewer: the screen's colours) */
     ro_swi(OS_SpriteOp, &r);
     vdu_clip(clip->x0, clip->y0, clip->x1, clip->y1);
     P.drawn++;

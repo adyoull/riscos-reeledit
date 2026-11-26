@@ -15,6 +15,32 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ![The editor: a circle wipe and a picture in picture](docs/screenshots/beta2/editor-wipe-pip.png)
 
+## In testing since Beta 3
+
+These are in the test versions after Beta 3 (0.3-test57 to test65), and
+in the User Guide:
+
+- **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
+  it is) and **the sound alone** as an MP3 or a WAV file.
+- **Save the frame** at the playhead as a PNG or a sprite (File menu).
+- **Markers**: M marks the playhead's place on the ruler, [ and ] jump
+  between them, and they can be named. Saved as Shotcut saves its markers.
+- **The pointer shows what a drag will do** on the Timeline (trim, move,
+  roll), and the Timeline scrolls when a drag reaches its edge.
+- **Overlays and titles dragged in the Viewer**: moved anywhere, or sized
+  from their corner.
+- **Moving titles**: typed a letter at a time, rolled up as end credits, or
+  slid in; title presets.
+- **Volume keys**: a clip's or a sound's level changing as it plays.
+- **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
+  phone's sideways video upright).
+- **Colour LUTs**: a .cube file dragged on to a clip gives it that look,
+  as strongly as you like.
+- **Fixed:** in a desktop of 256 colours or fewer, the Viewer and the
+  Timeline's thumbnails were black.
+
+![Crop and turn, with a LUT](docs/guide/images/crop-turn.png)
+
 ## New in Beta 3
 
 - Jumping far into an MKV file that has no index (Cues) no longer reads

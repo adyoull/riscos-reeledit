@@ -183,9 +183,9 @@ static int vkey_rows(control *c, int n, int slider)
     snprintf(kt, sizeof(kt), nk ? "On: %d" : "Off", nk);
     n = add(c, n, K_TOGGLE, V_KEYS, "Volume keys", 0, 1, nk > 0, kt);
     if (nk) {
-        n = add(c, n, K_BUTTON, V_KEYNEXT, "", 0, 0, 0, "Go to the next volume key");
+        n = add(c, n, K_BUTTON, V_KEYNEXT, "", 0, 0, 0, "Next volume key");
         if (here)
-            n = add(c, n, K_BUTTON, V_KEYDEL, "", 0, 0, 0, "Delete the volume key here");
+            n = add(c, n, K_BUTTON, V_KEYDEL, "", 0, 0, 0, "Delete this volume key");
         else
             n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Move the Volume to put a key here.");
     }

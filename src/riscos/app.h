@@ -151,6 +151,7 @@ void tl_scrub_tick(void);
 int vd_click(int *block);       /* a click or drag in the Viewer's picture: 1 if it was an overlay's */
 int vd_dragging(void);
 void vd_drag_end(int *block);
+void vd_drag_tick(void); /* (null events while dragging: the overlay follows the pointer) */
 void vd_pointer(int over);      /* Pointer_Entering (1) or _Leaving (0) the Viewer */
 int vd_pointer_wanted(void);
 void vd_pointer_tick(void);
