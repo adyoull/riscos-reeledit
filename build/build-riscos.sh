@@ -133,4 +133,4 @@ RE_VERSION=${RE_VERSION:-0.1}
 "$RCD_DIR/checks/check-all.sh" "$O/reeledit" > /dev/null || { "$RCD_DIR/checks/check-all.sh" "$O/reeledit"; exit 1; }
 "$RISCOS_TOOLCHAIN/bin/arm-riscos-gnueabihf-strip" -o "$O/reeledit.elf" "$O/reeledit"
 "$RISCOS_TOOLCHAIN/bin/elf2aif" -e "$O/reeledit.elf" "$O/reeledit,ff8" > /dev/null
-echo "built $O/reeledit,ff8 ($RE_VERSION)"
+echo "built $O/reeledit,ff8 ($RE_VERSION), with UnixLib $(sha256sum < "$RISCOS_TOOLCHAIN/arm-riscos-gnueabihf/lib/libunixlib.a" | cut -c1-16)"
