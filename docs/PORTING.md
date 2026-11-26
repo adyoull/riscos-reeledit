@@ -36,24 +36,25 @@ the RISC OS behaviour is an option, off by default.
 
 ## UnixLib
 
-From 0.3-test54 ReelEdit is linked with riscos-unixlib 5.0.3.11 (threads,
-memory and socket fixes; faster string functions), in riscos-crossdev
-1.13's toolchain (GCC 10.2), whose own UnixLib is 5.0.3.10.
+From 0.3-test55 ReelEdit is linked with riscos-unixlib 5.0.3.12 (5.0.3.11's
+thread, memory and socket fixes and faster string functions, with its
+data word aligned), in riscos-crossdev 1.13's toolchain (GCC 10.2), whose
+own UnixLib is 5.0.3.10. (0.3-test54 had 5.0.3.11.)
 `build/use-unixlib.sh` puts the release's `libunixlib.a` (and headers) in a
 copy of the toolchain, `out/toolchain`.
 
-- **Aligned on the way.** 5.0.3.11's `libunixlib.a` has four objects whose
-  `.data` has alignment 1 (`_exist.o`, `_riscosify.o`, `_profile.o`,
-  `_signal.o`): a word there can land at an odd address, and on a Pi
-  UnixLib's start-up then aborts before `main` ("abort on data transfer";
-  Groove and YTDL were hit). crossdev 1.13 aligns them when it builds its
-  own UnixLib, but the release library doesn't have that.
-  `build/align-data.py` sets those sections' alignment to 4 (one byte of
-  each section header, the contents unchanged), and crossdev's
-  `check-data-align.py` must then pass on the library, crt0 and the
-  programs (`check-all.sh` runs it from 1.13).
+- **Aligned data.** 5.0.3.10 and 5.0.3.11's released `libunixlib.a` had
+  four objects whose `.data` had alignment 1 (`_exist.o`, `_riscosify.o`,
+  `_profile.o`, `_signal.o`): a word there can land at an odd address, and
+  on a Pi UnixLib's start-up then aborts before `main` ("abort on data
+  transfer"; Groove and YTDL were hit). 5.0.3.12 fixes it in UnixLib's
+  sources (D2, from ReelEdit's report). `build/align-data.py` stays in
+  use-unixlib.sh as a guard: it sets any such section's alignment to 4
+  (one byte of its header, the contents unchanged) and changes nothing in
+  5.0.3.12. crossdev's `check-data-align.py` must then pass on the
+  library, crt0 and the programs (`check-all.sh` runs it from 1.13).
 - **Nothing else changes for ReelEdit.** It has no `__thread` or
-  `thread_local` (5.0.3.11 makes them one per thread); neither has the
+  `thread_local` (from 5.0.3.11 they are one per thread); neither has the
   FFmpeg devkit, and none of it calls `sysconf`.
 
 UnixLib 5.0.3.3 has no `pthread_attr_setscope`, `pthread_attr_setinheritsched`

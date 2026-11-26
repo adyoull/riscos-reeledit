@@ -9,7 +9,8 @@
 #        build/build-riscos.sh
 #
 # The library's data sections are aligned on the way (build/align-data.py:
-# riscos-unixlib 5.0.3.11 lacks the alignment riscos-crossdev 1.13 adds),
+# riscos-unixlib 5.0.3.10 and 5.0.3.11 lack the alignment riscos-crossdev
+# 1.13 adds; 5.0.3.12 has it, and then nothing changes),
 # and crossdev's check-data-align.py must pass. crt0.o stays the
 # toolchain's, which 1.13 has aligned.
 # Part of riscos-reeledit. GPL version 2 or later.

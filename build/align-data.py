@@ -8,9 +8,9 @@
 #
 # Why: a word load from data at an odd address aborts on a Pi (alignment
 # exceptions are on), and an object whose .data has alignment 1 can land at
-# any address. riscos-unixlib 5.0.3.11's libunixlib.a has four such objects
-# (_exist.o, _riscosify.o, _profile.o, _signal.o); build/use-unixlib.sh
-# fixes them with this.
+# any address. riscos-unixlib 5.0.3.10 and 5.0.3.11's libunixlib.a have four
+# such objects (_exist.o, _riscosify.o, _profile.o, _signal.o; fixed in
+# 5.0.3.12); build/use-unixlib.sh runs this on any release as a guard.
 # Part of riscos-reeledit. GPL version 2 or later.
 import struct
 import sys

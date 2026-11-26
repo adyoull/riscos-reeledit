@@ -109,14 +109,14 @@ Needs x86-64 Linux with [riscos-crossdev](https://github.com/adyoull/riscos-cros
 gcc, libxml2's headers and the `ffmpeg` command (with libx264).
 
 Releases are linked with [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
-5.0.3.11, newer than crossdev 1.13's UnixLib 5.0.3.10. `build/use-unixlib.sh`
-makes a copy of the toolchain with it (aligning its data on the way: see
+5.0.3.12, newer than crossdev 1.13's UnixLib 5.0.3.10. `build/use-unixlib.sh`
+makes a copy of the toolchain with it (checking its data is aligned: see
 [PORTING.md](docs/PORTING.md#unixlib)); without that step the build uses
 the toolchain's own.
 
 ```sh
 export RCD_DIR=/path/to/riscos-crossdev
-build/use-unixlib.sh libunixlib.a [include/]   # optional: riscos-unixlib 5.0.3.11's
+build/use-unixlib.sh libunixlib.a [include/]   # optional: riscos-unixlib 5.0.3.12's
 export RISCOS_TOOLCHAIN=$PWD/out/toolchain     # (only after use-unixlib.sh)
 build/fetch-sources.sh        # MLT, libxml2, the riscos-ffmpeg and riscos-mesa devkits, FFmpeg 5.1.10
 build/build-riscos.sh         # libxml2 and MLT for RISC OS; melt,ff8, checked
