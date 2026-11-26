@@ -43,6 +43,7 @@ void rp_changed(re_project *p)
     rp_fit_motion(p);
     rp_fit_effect(p);
     rp_fit_framing(p);
+    rp_fit_lut(p);
     rp_fit_overlays(p);
     rp_fit_audio(p);
     fit_tractor(p);
@@ -317,6 +318,7 @@ static int adopt(re_project *p, mlt_producer prod)
     rp_fit_motion(p);
     rp_fit_effect(p);
     rp_fit_framing(p);
+    rp_fit_lut(p);
     rp_fit_overlays(p);
     rp_fit_audio(p);
     return 0;
@@ -580,6 +582,9 @@ int rp_split_at(re_project *p, int frame)
     int effect = rp_cut_effect(mlt_playlist_get_clip(p->v1, i));
     re_framing framing;
     rp_cut_framing(mlt_playlist_get_clip(p->v1, i), &framing);
+    char lut[1024];
+    int lut_strength;
+    rp_cut_lut(mlt_playlist_get_clip(p->v1, i), lut, sizeof(lut), &lut_strength);
     /* (the first part: its in to the frame before; the second, a new cut,
        is given the fades out and the mute) */
     if (mlt_playlist_split(p->v1, i, frame - it.start - 1))
@@ -596,6 +601,7 @@ int rp_split_at(re_project *p, int frame)
     rp_cut_set_sound_fx(p, mlt_playlist_get_clip(p->v1, i + 1), &fx);
     rp_cut_set_effect(p, mlt_playlist_get_clip(p->v1, i + 1), effect);
     rp_cut_set_framing(p, mlt_playlist_get_clip(p->v1, i + 1), &framing);
+    rp_cut_set_lut(p, mlt_playlist_get_clip(p->v1, i + 1), lut, lut_strength);
     if (motion.kind > 0) /* (each part all of it) */
         rp_cut_set_motion(p, mlt_playlist_get_clip(p->v1, i + 1), &motion);
     return 1;

@@ -27,6 +27,8 @@ struct re_copy
     re_motion motion;     /* (a clip's) */
     int effect;           /* (a clip's) */
     re_framing framing;   /* (a clip's crop and turn) */
+    char lut[1024];       /* (a clip's LUT file, and how strongly) */
+    int lut_strength;
     re_key key;           /* (an overlay's) */
     re_okey okeys[RE_OKEYS]; /* (an overlay's keyframes) */
     int n_okeys;
@@ -80,6 +82,7 @@ re_copy *re_project_copy(re_project *p, int kind, int track, int i)
         re_project_motion(p, i, &c->motion);
         c->effect = re_project_effect(p, i);
         re_project_framing(p, i, &c->framing);
+        re_project_lut(p, i, c->lut, sizeof(c->lut), &c->lut_strength);
         c->parent = parent_of(p->v1, i);
         if (c->parent)
             return c;
@@ -164,6 +167,7 @@ int re_project_paste(re_project *p, const re_copy *c, int frame, int *track)
             re_project_set_motion(p, i, &c->motion);
         re_project_set_effect(p, i, c->effect);
         re_project_set_framing(p, i, &c->framing);
+        re_project_set_lut(p, i, c->lut, c->lut_strength);
         break;
     }
     case RE_COPY_OVERLAY: {

@@ -129,6 +129,7 @@ int re_mlt_start(void)
         re_title_register();
         re_motion_register();
         re_framing_register();
+        re_cube_register();
         re_hold_register();
         re_chroma_register();
         re_looks_register();

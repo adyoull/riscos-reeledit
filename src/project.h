@@ -272,6 +272,22 @@ int re_project_set_framing(re_project *p, int item, const re_framing *f);
 /* The filter that does it (reframe.c), registered with MLT (re_mlt_start does it) */
 void re_framing_register(void);
 
+/* Colour LUTs (cube.c, cubelook.c): a .cube file's colours on a clip's
+   picture (a film look, a camera's log footage made normal), how strongly
+   (0..100 %). A file's checked: 0, or -1 (*why, if not NULL: why not, in
+   words). A clip's (0, file "" when it has none; -1: not a clip), and set
+   (file NULL or "": taken off): 1 changed, 0 not. Between begin and end
+   too. */
+int re_cube_check(const char *file, const char **why);
+int re_project_lut(re_project *p, int item, char *file, int size, int *strength);
+int re_project_set_lut(re_project *p, int item, const char *file, int strength);
+/* (cube.c) a YUV-to-YUV table made from a file (NULL: it wouldn't read;
+   free it), and put on a yuv420p picture in place */
+uint8_t *re_cube_table(const char *file, int bt709);
+void re_cube_yuv420p(const uint8_t *table, uint8_t *img, int w, int h, int strength);
+/* The filter that does it, registered with MLT (re_mlt_start does it) */
+void re_cube_register(void);
+
 /* A clip's special effect (effect.c): re_effects' (0 None, Negative, Sketch,
    Posterise). A clip's (-1: not a clip), and set: 1 changed, 0 not. */
 #define RE_EFFECTS 4

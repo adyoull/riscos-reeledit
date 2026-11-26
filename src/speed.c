@@ -110,6 +110,9 @@ int re_project_speed(re_project *p, int item, int percent)
     int effect = re_project_effect(p, item);
     re_framing framing;
     re_project_framing(p, item, &framing);
+    char lut[1024];
+    int lut_strength;
+    re_project_lut(p, item, lut, sizeof(lut), &lut_strength);
     re_project_begin(p); /* (one undo: the clip taken out, put back at its speed, its effects) */
     int removed = re_project_remove(p, item, 1), ok = 0;
     if (removed)
@@ -134,6 +137,7 @@ int re_project_speed(re_project *p, int item, int percent)
             re_project_set_motion(p, item, &motion);
         re_project_set_effect(p, item, effect);
         re_project_set_framing(p, item, &framing);
+        re_project_set_lut(p, item, lut, lut_strength);
     }
     re_project_end(p);
     if (!ok && removed) /* (half done: undone) */

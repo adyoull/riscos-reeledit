@@ -2860,6 +2860,179 @@ static void framing(const char *a, const char *ramp, const char *out)
     remove("stripes-test.png");
 }
 
+/* ---- colour LUTs (cube.c, cubelook.c): .cube files checked (3D, 1D, a
+   domain; not one, too few lines, not there); one on a clip: the identity
+   leaves it as it was, an inverting one inverts it (the picture, and a
+   saved frame's colours), half strength between; red everywhere; split,
+   a speed, copied and pasted, undone; saved as Shotcut's and opened; a
+   dissolve's end; taken off ---- */
+static void write_cube(const char *file, const char *head, int n, int invert, int red)
+{
+    FILE *f = fopen(file, "w");
+    if (!f)
+        return;
+    fprintf(f, "# a test\nTITLE \"test\"\n%s\n", head);
+    if (strstr(head, "1D")) {
+        for (int i = 0; i < n; i++) {
+            double v = (double) i / (n - 1);
+            v = invert ? 1 - v : v;
+            fprintf(f, "%f %f %f\n", v, v, v);
+        }
+    } else {
+        for (int b = 0; b < n; b++)
+            for (int g = 0; g < n; g++)
+                for (int r = 0; r < n; r++) {
+                    double c[3] = {(double) r / (n - 1), (double) g / (n - 1), (double) b / (n - 1)};
+                    for (int k = 0; k < 3; k++)
+                        c[k] = red ? (k == 0) : invert ? 1 - c[k] : c[k];
+                    fprintf(f, "%f %f %f\n", c[0], c[1], c[2]);
+                }
+    }
+    fclose(f);
+}
+
+static void cube_luts(const char *a, const char *ramp, const char *out)
+{
+    const char *why = NULL;
+    char inv[PATH_MAX + 32]; /* (a whole path, as a dropped file's: MLT gives a relative one the project's place) */
+    if (!getcwd(inv, PATH_MAX))
+        inv[0] = 0;
+    strcat(inv, "/invert-test.cube");
+    write_cube("same-test.cube", "LUT_3D_SIZE 5", 5, 0, 0);
+    write_cube("invert-test.cube", "LUT_3D_SIZE 3", 3, 1, 0);
+    write_cube("invert1d-test.cube", "LUT_1D_SIZE 16", 16, 1, 0);
+    write_cube("red-test.cube", "LUT_3D_SIZE 2", 2, 0, 1);
+    write_cube("half-test.cube", "DOMAIN_MAX 2 2 2\nLUT_3D_SIZE 2", 2, 0, 0); /* (0..2 in, 0..1 out: halved) */
+    write_cube("short-test.cube", "LUT_3D_SIZE 4", 3, 0, 0);                  /* (27 lines of 64) */
+    FILE *nf = fopen("notone-test.cube", "w");
+    if (nf) {
+        fputs("hello there\n", nf);
+        fclose(nf);
+    }
+    CHECK(!re_cube_check("same-test.cube", &why) && !why && !re_cube_check("invert1d-test.cube", NULL),
+          "LUTs: good files refused: %s", why ? why : "");
+    CHECK(re_cube_check("short-test.cube", &why) == -1 && why && re_cube_check("notone-test.cube", &why) == -1
+              && re_cube_check("nothere-test.cube", &why) == -1 && strstr(why, "read"),
+          "LUTs: bad files taken: %s", why ? why : "");
+    for (int bt709 = 0; bt709 < 2; bt709++) { /* (red's luma by the colour space: 601's 0.299, 709's 0.2126) */
+        uint8_t *t = re_cube_table("red-test.cube", bt709), img[6] = {128, 128, 128, 128, 128, 128};
+        if (t)
+            re_cube_yuv420p(t, img, 2, 2, 100);
+        int want = bt709 ? 63 : 81;
+        CHECK(t && abs(img[0] - want) <= 2 && img[5] > 200, "LUTs: red in BT.%s: Y %d (want %d), V %d",
+              bt709 ? "709" : "601", img[0], want, img[5]);
+        if (t && !bt709) { /* (half: half way, its colour too) */
+            uint8_t half[6] = {128, 128, 128, 128, 128, 128};
+            re_cube_yuv420p(t, half, 2, 2, 50);
+            CHECK(abs(half[0] - (128 + want) / 2) <= 2 && abs(half[4] - (128 + img[4]) / 2) <= 2
+                      && abs(half[5] - (128 + img[5]) / 2) <= 2,
+                  "LUTs: red at half strength: Y %d, U %d, V %d", half[0], half[4], half[5]);
+        }
+        free(t);
+    }
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);    /* (320x180) */
+    re_project_add(p, ramp, -1); /* 1 */
+    re_item it;
+    re_project_item(p, 1, &it);
+    int s = it.start, n = it.length;
+    char file[256];
+    int st = 0;
+    CHECK(!re_project_lut(p, 1, file, sizeof(file), &st) && !file[0] && re_project_lut(p, 9, file, sizeof(file), &st) == -1,
+          "LUTs: none at first");
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int l0 = luma_xy(e, s + 2, 40, 90), r0 = luma_xy(e, s + 2, 280, 90);
+    CHECK(re_project_set_lut(p, 1, "same-test.cube", 100) == 1 && re_project_set_lut(p, 1, "same-test.cube", 100) == 0,
+          "LUTs: put on (once)");
+    re_engine_refresh(e);
+    int l = luma_xy(e, s + 2, 40, 90), r = luma_xy(e, s + 2, 280, 90);
+    CHECK(abs(l - l0) <= 2 && abs(r - r0) <= 2, "LUTs: the identity: %d %d (were %d %d)", l, r, l0, r0);
+    re_project_set_lut(p, 1, "invert-test.cube", 100);
+    re_engine_refresh(e);
+    l = luma_xy(e, s + 2, 40, 90);
+    r = luma_xy(e, s + 2, 280, 90);
+    CHECK(abs(l - (251 - l0)) <= 3 && abs(r - (251 - r0)) <= 3, "LUTs: inverted: %d %d (want %d %d)", l, r, 251 - l0,
+          251 - r0);
+    re_project_set_lut(p, 1, "invert1d-test.cube", 100);
+    re_engine_refresh(e);
+    l = luma_xy(e, s + 2, 40, 90);
+    CHECK(abs(l - (251 - l0)) <= 3, "LUTs: inverted by a 1D one: %d (want %d)", l, 251 - l0);
+    re_project_set_lut(p, 1, "invert-test.cube", 50);
+    re_engine_refresh(e);
+    l = luma_xy(e, s + 2, 40, 90);
+    CHECK(!re_project_lut(p, 1, file, sizeof(file), &st) && st == 50 && abs(l - 125) <= 3,
+          "LUTs: half strength: %d, %d (want about 125)", st, l);
+    re_project_set_lut(p, 1, "half-test.cube", 100);
+    re_engine_refresh(e);
+    r = luma_xy(e, s + 2, 280, 90);
+    CHECK(abs(r - (16 + (r0 - 16) / 2)) <= 4, "LUTs: a domain of 0..2: %d (want %d)", r, 16 + (r0 - 16) / 2);
+    re_project_set_lut(p, 1, "red-test.cube", 100);
+    uint8_t *rgba = NULL;
+    int gw = 0, gh = 0;
+    re_engine_grab(e, s + 2, 0, 0, &rgba, &gw, &gh);
+    uint8_t *px = rgba && gw == 320 ? rgba + (90 * 320 + 160) * 4 : NULL;
+    CHECK(px && px[0] > 220 && px[1] < 40 && px[2] < 40, "LUTs: all red, a saved frame: %02x%02x%02x",
+          px ? px[0] : 0, px ? px[1] : 0, px ? px[2] : 0);
+    free(rgba);
+    /* split; a speed (a video's); copied and pasted */
+    re_project_set_lut(p, 1, inv, 70);
+    re_project_split(p, s + n / 2);
+    CHECK(!re_project_lut(p, 2, file, sizeof(file), &st) && !strcmp(file, inv) && st == 70,
+          "LUTs: split: \"%s\" %d", file, st);
+    re_project_undo(p);
+    re_project_set_lut(p, 0, inv, 70);
+    CHECK(re_project_speed(p, 0, 50) == 1 && !re_project_lut(p, 0, file, sizeof(file), &st)
+              && !strcmp(file, inv) && st == 70,
+          "LUTs: kept through a speed change: \"%s\" %d", file, st);
+    re_project_undo(p);
+    re_project_undo(p);
+    re_copy *c = re_project_copy(p, RE_COPY_CLIP, 0, 1);
+    re_project_item(p, 1, &it);
+    int pasted = c ? re_project_paste(p, c, it.start + it.length, NULL) : -1;
+    CHECK(pasted > 0 && !re_project_lut(p, pasted, file, sizeof(file), &st) && !strcmp(file, inv)
+              && st == 70,
+          "LUTs: pasted: %d: \"%s\" %d", pasted, file, st);
+    re_copy_free(c);
+    re_project_undo(p);
+    /* saved (as Shotcut's LUT (3D)) and opened */
+    CHECK(!re_project_save(p, out) && count(out, "avfilter.lut3d") == 1 && count(out, ">lut3d<") == 1
+              && count(out, "invert-test.cube") == 1,
+          "LUTs: saved: %d %d", count(out, "avfilter.lut3d"), count(out, ">lut3d<"));
+    re_engine_close(e);
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && !re_project_lut(p, 1, file, sizeof(file), &st) && !strcmp(file, inv) && st == 70,
+          "LUTs: opened: \"%s\" %d", p ? file : "", p ? st : -9);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    re_project_item(p, 1, &it);
+    l = luma_xy(e, it.start + 2, 40, 90);
+    int want = l0 + (251 - 2 * l0) * 70 / 100;
+    CHECK(abs(l - want) <= 4, "LUTs: opened: %d (want %d)", l, want);
+    /* a dissolve into the next clip: its end with the LUT too */
+    re_project_set_lut(p, 1, inv, 100);
+    re_project_add(p, ramp, -1);
+    int d = re_project_dissolve(p, 1, 10, 0);
+    re_engine_refresh(e);
+    re_item di;
+    re_project_item(p, d, &di);
+    int during = luma_xy(e, di.start + 1, 40, 90);
+    CHECK(d > 0 && during > 180, "LUTs: through a dissolve: %d (want bright: mostly the inverted clip)", during);
+    /* taken off */
+    CHECK(re_project_set_lut(p, 1, NULL, 100) == 1 && !re_project_lut(p, 1, file, sizeof(file), &st) && !file[0],
+          "LUTs: taken off");
+    re_engine_refresh(e);
+    re_project_item(p, 1, &it);
+    l = luma_xy(e, it.start + 2, 40, 90);
+    CHECK(abs(l - l0) <= 2, "LUTs: as it was: %d", l);
+    re_engine_close(e);
+    re_project_close(p);
+    const char *files[] = {"same-test.cube", "invert-test.cube", "invert1d-test.cube", "red-test.cube",
+                           "half-test.cube", "short-test.cube", "notone-test.cube"};
+    for (int k = 0; k < 7; k++)
+        remove(files[k]);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4291,6 +4464,7 @@ int main(int argc, char **argv)
     titles_moving(a, out);
     volume_keys(argv[9], argv[15], out);
     framing(a, argv[13], out);
+    cube_luts(a, argv[13], out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

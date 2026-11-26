@@ -1874,6 +1874,94 @@ static int script(int *b, int mask)
         re_item it;
         re_project_item(re_test_project(), 1, &it);
         CHECK(re_colour_is_none(&c) && !it.coloured, "Inspector: Reset: brightness %d", c.brightness);
+        FILE *f = fopen("bad-ed.cube", "w");
+        if (f) {
+            fputs("LUT_3D_SIZE 2\n0 0 0\n", f); /* (1 line of 8) */
+            fclose(f);
+        }
+        if ((f = fopen("look-ed.cube", "w"))) { /* (inverted) */
+            fputs("LUT_3D_SIZE 2\n", f);
+            for (int k = 0; k < 8; k++)
+                fprintf(f, "%d %d %d\n", !(k & 1), !(k & 2), !(k & 4));
+            fclose(f);
+        }
+        reports_mark = reports;
+        next(4130);
+        data_load(b, INSPW, 0, 0xFFF, "bad-ed.cube"); /* a LUT that isn't whole, dropped on the Inspector */
+        return 17;
+    }
+    /* ---- a colour LUT dropped on the Inspector: Strength, Take off ---- */
+    case 4130: {
+        if (nulls)
+            return 0;
+        char file[256];
+        int st;
+        re_project_lut(re_test_project(), 1, file, sizeof(file), &st);
+        CHECK(reports == reports_mark + 1 && strstr(last_report, "can't be used") && !file[0],
+              "a bad LUT dropped: %d reports, \"%s\"; \"%s\"", reports - reports_mark, last_report, file);
+        next(4131);
+        data_load(b, INSPW, 0, 0xFFF, "look-ed.cube");
+        return 17;
+    }
+    case 4131: {
+        if (nulls)
+            return 0;
+        char file[256];
+        int st;
+        re_project_lut(re_test_project(), 1, file, sizeof(file), &st);
+        CHECK(!strcmp(file, "look-ed.cube") && st == 100 && re_test_selected() == 1 && re_test_inspector_value(10) == 100,
+              "a LUT dropped on the Inspector: \"%s\" %d, sel %d", file, st, re_test_selected());
+        shot("36b-lut");
+        next(4132);
+        return in_row(b, 10, 345, 0x400); /* Strength: half */
+    }
+    case 4132: {
+        if (nulls)
+            return 0;
+        char file[256];
+        int st;
+        re_project_lut(re_test_project(), 1, file, sizeof(file), &st);
+        CHECK(!strcmp(file, "look-ed.cube") && st == 50, "the LUT's Strength: %d", st);
+        next(4133);
+        return in_row(b, 11, 300, 0x400); /* Take off the LUT */
+    }
+    case 4133: {
+        if (nulls)
+            return 0;
+        char file[256];
+        int st;
+        re_project_lut(re_test_project(), 1, file, sizeof(file), &st);
+        CHECK(!file[0], "the LUT taken off: \"%s\"", file);
+        re_item it;
+        re_project_item(re_test_project(), 0, &it);
+        next(4134);
+        data_load(b, TL, W[1].box[0] - W[1].scroll_x + 16 + (int) ((it.start + 5) * tl_scale), 0xFFF, "look-ed.cube");
+        b[8] = W[1].box[3] - TL_V1_TOP - 48; /* on the first clip (the second selected) */
+        return 17;
+    }
+    case 4134: {
+        if (nulls)
+            return 0;
+        char f0[256], f1[256];
+        int st;
+        re_project_lut(re_test_project(), 0, f0, sizeof(f0), &st);
+        re_project_lut(re_test_project(), 1, f1, sizeof(f1), &st);
+        CHECK(!strcmp(f0, "look-ed.cube") && !f1[0] && re_test_selected() == 0,
+              "a LUT dropped on the Timeline's first clip: \"%s\", \"%s\", sel %d", f0, f1, re_test_selected());
+        re_project_set_lut(re_test_project(), 0, NULL, 100); /* (as it was) */
+        app_edited();
+        remove("bad-ed.cube");
+        remove("look-ed.cube");
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        next(4135);
+        return click_tl(b, it.start + 5, 0, 0x400); /* the second clip selected again */
+    }
+    case 4135: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
         mark = it.muted;
         next(4020);
         return in_row(b, 0, 300, 0x400); /* the Sound page (Colour, Sound, Motion) */

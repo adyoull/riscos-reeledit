@@ -35,6 +35,7 @@
 #include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <strings.h>
 #ifdef __riscos__
 #include <unixlib/local.h>
 #endif
@@ -1020,6 +1021,44 @@ static int close_editor(void)
     return 1;
 }
 
+/* A .cube LUT file (by its name: "look/cube" on RISC OS, "look.cube") */
+static int is_cube(const char *path)
+{
+    size_t n = strlen(path);
+    return n > 5 && (path[n - 5] == '/' || path[n - 5] == '.') && !strcasecmp(path + n - 4, "cube");
+}
+
+/* A .cube file dropped: on the clip it was dropped on (the Timeline's V1, at frame), or the selected clip */
+static void lut_drop(const char *file, int frame)
+{
+    int item = -1;
+    re_item it;
+    for (int i = 0; frame >= 0 && A.proj && i < re_project_items(A.proj); i++)
+        if (!re_project_item(A.proj, i, &it) && !it.gap && !it.mix && frame >= it.start && frame < it.start + it.length)
+            item = i;
+    if (item < 0)
+        item = A.sel;
+    if (!A.proj || item < 0 || re_project_item(A.proj, item, &it) || it.gap || it.mix) {
+        app_report("Select a clip first, then drag the LUT onto it, or onto the Inspector.");
+        return;
+    }
+    const char *why;
+    if (re_cube_check(file, &why)) {
+        char t[160];
+        snprintf(t, sizeof(t), "That LUT can't be used: %s.", why);
+        app_report(t);
+        return;
+    }
+    char now[1024];
+    int strength;
+    re_project_lut(A.proj, item, now, sizeof(now), &strength);
+    if (re_project_set_lut(A.proj, item, file, strcmp(now, file) ? 100 : strength)) {
+        app_log("lut: %s on clip %d", file, item);
+        tl_select(item);
+        app_edited();
+    }
+}
+
 static int is_project(const char *path, int filetype)
 {
     size_t n = strlen(path);
@@ -2000,7 +2039,8 @@ static void message(int *b, int event)
         break;
     case MSG_DATALOAD: {
         int w = b[5];
-        if (!((w == -2 && b[6] == V.bar_icon) || (V.win && w == V.win) || (tl_window() && w == tl_window())))
+        int to_in = in_window() && w == in_window();
+        if (!((w == -2 && b[6] == V.bar_icon) || (V.win && w == V.win) || (tl_window() && w == tl_window()) || to_in))
             break;
         if (b[3] && event == 18) /* (a reply to our own save: not a drop) */
             break;
@@ -2012,6 +2052,13 @@ static void message(int *b, int event)
         snprintf(file, sizeof(file), "%s", (const char *) &b[11]);
         int type = b[10];
         int tl = tl_window() && w == tl_window(), frame = tl ? tl_frame_at(b[7]) : -1;
+        if (is_cube(file) && w != -2) { /* (a colour LUT: on a clip) */
+            ack(b);
+            lut_drop(file, tl && !tl_on_overlays(b[8]) && tl_on_audio(b[8]) < 0 ? frame : -1);
+            break;
+        }
+        if (to_in) /* (the Inspector takes only LUTs) */
+            break;
         ack(b);
         /* a picture or a video on V2's row, or a picture on the Viewer (at
            the playhead): over the video */

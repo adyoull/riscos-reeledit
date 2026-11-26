@@ -135,6 +135,10 @@ void rp_fit_effect(re_project *p);
 int rp_cut_framing(mlt_producer cut, re_framing *f);
 void rp_cut_set_framing(re_project *p, mlt_producer cut, const re_framing *f);
 void rp_fit_framing(re_project *p);
+/* cubelook.c: a cut's LUT (1: it has one), set (file NULL or "": off); the dissolves' ends given their clips' */
+int rp_cut_lut(mlt_producer cut, char *file, int size, int *strength);
+void rp_cut_set_lut(re_project *p, mlt_producer cut, const char *file, int strength);
+void rp_fit_lut(re_project *p);
 void rp_cut_key(mlt_producer cut, re_key *k);
 void rp_cut_set_key(re_project *p, mlt_producer cut, const re_key *k);
 int rp_cut_countdown(mlt_producer cut);

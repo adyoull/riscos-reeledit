@@ -46,7 +46,7 @@ enum { C_LOOK = 1, C_BRIGHTNESS, C_CONTRAST, C_SATURATION, C_WARMTH, C_MIDTONES,
        F_PAN, F_RUMBLE, F_VOICE, F_GATE, F_NORMAL, /* (F_: the sound's clean-up, of whatever is selected) */
        T_TABS, M_MOTION, M_AMOUNT, C_FILL, W_KIND, W_SOFT, W_REVERSE, C_EFFECT, O_KEY, O_TOL, P_LOUD,
        O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL,
-       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET };
+       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET, C_LUTMIX, C_LUTOFF };
 
 typedef struct
 {
@@ -91,6 +91,17 @@ int in_window(void)
 }
 
 /* ---- the controls for what's selected ----------------------------------------------------- */
+
+/* A file's leaf name: a RISC OS one's after its last '.', another's after its last '/' */
+static const char *leaf_of(const char *path)
+{
+    const char *l = path;
+    int riscos = strchr(path, ':') || strchr(path, '$');
+    for (const char *c = path; *c; c++)
+        if (*c == (riscos ? '.' : '/'))
+            l = c + 1;
+    return l;
+}
 
 static int add(control *c, int n, int kind, int id, const char *label, int lo, int hi, int value, const char *text)
 {
@@ -319,6 +330,17 @@ static int controls(control *c)
                          it.speed < 0 ? -it.speed : it.speed);
                 n = add(c, n, K_TEXT, 0, "", 0, 0, 0, v);
             }
+            char lut[1024];
+            int strength;
+            re_project_lut(A.proj, A.sel, lut, sizeof(lut), &strength);
+            if (lut[0]) {
+                snprintf(v, sizeof(v), "LUT: %.42s", leaf_of(lut)); /* (a long name cut short) */
+                n = add(c, n, K_TEXT, 0, "", 0, 0, 0, v);
+                n = add(c, n, K_SLIDER, C_LUTMIX, "Strength", 0, 100, strength, NULL);
+                n = add(c, n, K_BUTTON, C_LUTOFF, "", 0, 0, 0, "Take off the LUT");
+            } else {
+                n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "For a film look, drag a .cube LUT file here.");
+            }
         } else if (it.sound) {
             int sl = n;
             n = add(c, n, K_SLIDER, C_VOLUME, "Volume", -36, 12, it.volume, NULL);
@@ -400,7 +422,7 @@ static void value_text(const control *c, char *t, int size)
 {
     switch (c->id) {
     case C_CONTRAST: case C_SATURATION: case O_SIZE: case O_OPACITY: case W_SOFT: case O_TOL:
-    case M_CROPL: case M_CROPR: case M_CROPT: case M_CROPB:
+    case M_CROPL: case M_CROPR: case M_CROPT: case M_CROPB: case C_LUTMIX:
         snprintf(t, size, "%d%%", c->value);
         break;
     case M_ROTATE: /* (degrees: Latin-1's sign) */
@@ -770,6 +792,15 @@ static int set(int id, int value)
             return 0;
         m.amount = value;
         done = re_project_set_motion(A.proj, A.sel, &m);
+        break;
+    }
+    case C_LUTMIX: case C_LUTOFF: {
+        char lut[1024];
+        int strength;
+        if (re_project_lut(A.proj, A.sel, lut, sizeof(lut), &strength) || !lut[0])
+            return 0;
+        done = id == C_LUTOFF ? re_project_set_lut(A.proj, A.sel, NULL, 100)
+                              : re_project_set_lut(A.proj, A.sel, lut, value);
         break;
     }
     case M_ROTATE: case M_TURN: case M_CROPL: case M_CROPR: case M_CROPT: case M_CROPB: case M_FRESET: {
@@ -1196,7 +1227,7 @@ void in_click(int *b)
         normalise();
         break;
     case C_MUTE: case O_MUTE: case A_MUTE: case F_RUMBLE: case F_VOICE: case F_GATE: case W_REVERSE:
-    case M_TURN: case M_FRESET:
+    case M_TURN: case M_FRESET: case C_LUTOFF:
         if (set(k->id, 0)) {
             app_log("inspector: %s", k->label);
             app_edited();
