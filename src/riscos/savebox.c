@@ -166,6 +166,11 @@ static void close_box(void)
     _kernel_swi_regs r;
     r.r[1] = -1;
     ro_swi(Wimp_CreateMenu, &r); /* (closes the menu tree, the box with it) */
+    if (B.win) { /* (and the box itself: on the Pi it stayed open after a drag to a Filer window) */
+        int c[1] = {B.win};
+        r.r[1] = (intptr_t) c;
+        ro_swi(Wimp_CloseWindow, &r);
+    }
 }
 
 void sb_open_frame(int x, int y, int sprite)

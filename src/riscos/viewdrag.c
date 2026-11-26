@@ -29,7 +29,7 @@
 #include <string.h>
 
 #define Wimp_DragBox 0x400D0
-#define CORNER 28 /* OS units: the bottom right corner's grip */
+#define CORNER 48 /* OS units: the bottom right corner's grip (28 was easy to miss on the Pi) */
 
 static struct
 {
