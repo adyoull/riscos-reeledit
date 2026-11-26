@@ -121,7 +121,9 @@ static struct
        (-1: none), the pointer's last frame and when it got there */
     int d_show, d_raw;
     unsigned d_moved_cs;
-} T = {0, 4.0, 0, 0, 0, 0, 0, "Timeline", DRAG_NONE, 0, 0, 0, 0, 0, 0, -1, -1, -1, 0, -1, -1, 0};
+    int over;             /* the pointer is over the window (its shape follows what's under it) */
+    unsigned scrolled_cs; /* autoscrolling while dragging: when it last scrolled */
+} T = {0, 4.0, 0, 0, 0, 0, 0, "Timeline", DRAG_NONE, 0, 0, 0, 0, 0, 0, -1, -1, -1, 0, -1, -1, 0, 0, 0};
 
 static int x_of(int frame)
 {
@@ -1643,6 +1645,90 @@ int tl_scrubbing(void)
     return T.drag != DRAG_NONE;
 }
 
+/* ---- the pointer's shape over the Timeline (pointers.c) ---- */
+
+void tl_pointer(int over)
+{
+    T.over = over;
+    if (!over && T.drag == DRAG_NONE)
+        ptr_set(PTR_DEFAULT);
+}
+
+int tl_pointer_wanted(void)
+{
+    return T.over && A.proj && T.drag == DRAG_NONE;
+}
+
+/* What a drag from here (work area) would do, as a pointer shape */
+static int shape_at(int wx, int wy)
+{
+    if (!A.proj || wy > -RULER_H || re_project_length(A.proj) <= 0)
+        return PTR_DEFAULT;
+    int fi = (int) ((wx - LEFT) / T.scale);
+    int ak = audio_row(wy), x0, x1, i;
+    if (ak >= 0 && wy < TRACK_BOTTOM - 4) { /* (a sound) */
+        re_audio a;
+        if ((i = re_project_audio_at(A.proj, ak, fi)) < 0 || re_project_audio(A.proj, ak, i, &a))
+            return PTR_DEFAULT;
+        x0 = x_of(a.start), x1 = x_of(a.start + a.length);
+    } else if (wy > V2_BOTTOM - 4) { /* (an overlay) */
+        re_overlay o;
+        if ((i = re_project_overlay_at_track(A.proj, overlay_track(wy), fi)) < 0 || re_project_overlay(A.proj, i, &o))
+            return PTR_DEFAULT;
+        x0 = x_of(o.start), x1 = x_of(o.start + o.length);
+    } else { /* (V1: drag_mode_at, as a drag begun here) */
+        int mode = drag_mode_at(wx, wy, &i);
+        if (mode == DRAG_NONE)
+            return PTR_DEFAULT;
+        if (mode == DRAG_MOVE)
+            return PTR_MOVE;
+        if ((mode == DRAG_IN || mode == DRAG_OUT) && ctrl_down())
+            return PTR_ROLL;
+        return PTR_TRIM;
+    }
+    int edge = (x1 - x0) / 3;
+    if (edge > EDGE)
+        edge = EDGE;
+    return wx - x0 < edge || x1 - wx <= edge ? PTR_TRIM : PTR_MOVE;
+}
+
+void tl_pointer_tick(void)
+{
+    int p[5], st[9];
+    _kernel_swi_regs r;
+    if (T.drag != DRAG_NONE) /* (a drag keeps the shape it started with) */
+        return;
+    r.r[1] = (intptr_t) p;
+    if (ro_swi(Wimp_GetPointerInfo, &r))
+        return;
+    st[0] = T.win;
+    r.r[1] = (intptr_t) st;
+    if (p[3] != T.win || ro_swi(Wimp_GetWindowState, &r)) {
+        ptr_set(PTR_DEFAULT);
+        return;
+    }
+    ptr_set(shape_at(p[0] - (st[1] - st[5]), p[1] - (st[4] - st[6])));
+}
+
+/* Dragging with the pointer near the window's left or right edge (it's
+   kept inside the window): the Timeline scrolled that way, faster the
+   nearer the edge, every AUTO_CS at most, so a clip can be moved or
+   trimmed further than the window shows. */
+#define AUTO_ZONE 32  /* OS units from the edge (16 pixels) */
+#define AUTO_CS   4
+static void autoscroll(int px, const int *st)
+{
+    int left = px - st[1], right = st[3] - px, step = 0;
+    if (left < AUTO_ZONE && T.scroll_x > 0)
+        step = -(AUTO_ZONE - left) * 4 - 16;
+    else if (right < AUTO_ZONE && st[5] + (st[3] - st[1]) < T.extent_w)
+        step = (AUTO_ZONE - right) * 4 + 16;
+    if (!step || ro_now_cs() - T.scrolled_cs < AUTO_CS)
+        return;
+    T.scrolled_cs = ro_now_cs();
+    scroll_to(T.scroll_x + step);
+}
+
 void tl_scrub_tick(void)
 {
     int p[5], st[9];
@@ -1654,6 +1740,12 @@ void tl_scrub_tick(void)
     r.r[1] = (intptr_t) st;
     if (ro_swi(Wimp_GetWindowState, &r))
         return;
+    if (T.drag != DRAG_NONE) {
+        autoscroll(p[0], st);
+        r.r[1] = (intptr_t) st;
+        if (ro_swi(Wimp_GetWindowState, &r)) /* (the frame under the pointer, as scrolled) */
+            return;
+    }
     int raw = frame_of(p[0] - (st[1] - st[5]));
     if (T.drag != DRAG_SCRUB) {
         if (raw != T.d_raw) {
@@ -1679,6 +1771,8 @@ void tl_drag_end(int *b)
     tl_scrub_tick();
     int mode = T.drag;
     T.drag = DRAG_NONE;
+    if (!T.over)
+        ptr_set(PTR_DEFAULT); /* (dragged out and let go: the Wimp's shape) */
     if (mode == DRAG_MOVE) {
         if (T.d_line >= 0)
             redraw_frames(T.d_line, T.d_line);

@@ -147,6 +147,9 @@ int tl_scrubbing(void);         /* (any drag on the Timeline) */
 void tl_refresh(void);          /* drawn again (its thumbnails and waveforms made) */
 void tl_title(void);            /* its title again (proxies being made) */
 void tl_scrub_tick(void);
+void tl_pointer(int over);      /* Pointer_Entering (1) or _Leaving (0) the Timeline */
+int tl_pointer_wanted(void);    /* 1: the pointer's over it (null events now and then, for its shape) */
+void tl_pointer_tick(void);     /* its shape: what a drag from there would do (pointers.c) */
 void tl_drag_end(int *block);
 /* Scroll_Request: the wheel scrolls the Timeline sideways; Ctrl+wheel zooms
    about the pointer */
@@ -177,6 +180,9 @@ void mk_play(void);       /* Return: from in to out */
 void mk_clear(void);
 void mk_take(int ripple); /* ' Extract (ripple), ; Lift (a gap) */
 void mk_edited(void);     /* after an edit: kept within the project */
+/* pointers.c: the pointer's shape (over the Timeline: what a drag would do) */
+enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL, PTR_N };
+void ptr_set(int which);
 void mk_marker(void);     /* M: a marker at the playhead, or the one there taken away */
 void mk_marker_go(int dir); /* [ (-1), ] (1): to the marker before or after the playhead */
 int mk_marker_here(void); /* the marker at the playhead: its index, or -1 */

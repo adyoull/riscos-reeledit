@@ -2190,6 +2190,11 @@ int reeledit_main(int argc, char **argv)
             r.r[2] = (int) (V.poll_cs + V.idle_cs);
             if (ro_swi(Wimp_PollIdle, &r))
                 break;
+        } else if (!busy && tl_pointer_wanted()) { /* (over the Timeline: its shape, ten times a second) */
+            r.r[0] = 0;
+            r.r[2] = (int) (ro_now_cs() + 10);
+            if (ro_swi(Wimp_PollIdle, &r))
+                break;
         } else if (!busy && (px_watching() || rr_watching() || ex_busy())) { /* (a null event every 2 s to watch them) */
             r.r[0] = 0;
             r.r[2] = (int) (ro_now_cs() + 200);
@@ -2213,6 +2218,8 @@ int reeledit_main(int argc, char **argv)
                 tick();
             if (pv_busy())
                 pv_tick();
+            if (tl_pointer_wanted())
+                tl_pointer_tick();
             break;
         case 1: redraw(block); break;
         case 2:
@@ -2232,6 +2239,10 @@ int reeledit_main(int argc, char **argv)
                 r.r[1] = (intptr_t) block;
                 ro_swi(Wimp_CloseWindow, &r);
             }
+            break;
+        case 4: case 5: /* Pointer_Leaving_Window, _Entering_ */
+            if (block[0] == tl_window())
+                tl_pointer(ev == 5);
             break;
         case 6: click(block); break;
         case 7:

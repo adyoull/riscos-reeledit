@@ -92,6 +92,8 @@ char *re_test_title_line(int n);
 char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
 char *re_test_marker_name(void);
+int re_test_pointer(void);
+enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL }; /* (pointers.c's shapes) */
 int re_test_clips_selected(void);
 int re_test_audio_selected(int *track);
 static int au_track_sel(void) { int t; re_test_audio_selected(&t); return t; }
@@ -153,6 +155,7 @@ static char help_text[256], drag_name0[64];
 static int whole_redraws;
 static int starts, guide_starts, morites, exports_typed, mark2_reports;
 static int other_type, other_types; /* (filetypes set but a project's and a video's) */
+static int pointer_shape = 1, pointers_defined; /* (OS_Byte 106, OS_Word 21) */
 static char other_type_path[300];
 static char saved_layout[256], saved_title[300];
 static char start_cmd[1500];
@@ -343,6 +346,15 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             r->r[1] = (fake_cs / 2) & 0xFF;
         else if (r->r[0] == 121)
             r->r[1] = ((r->r[1] & 0x7F) == 0 ? shift_key : (r->r[1] & 0x7F) == 1 ? ctrl_key : 0) ? 0xFF : 0;
+        else if (r->r[0] == 106) /* (the pointer's shape chosen) */
+            pointer_shape = (int) r->r[1];
+        break;
+    case 0x07: /* OS_Word 21 0: a pointer shape defined (its number, 4 bytes wide, 16 high) */
+        if (r->r[0] == 21 && ((unsigned char *) r->r[1])[0] == 0) {
+            const unsigned char *pb = (const unsigned char *) r->r[1];
+            CHECK(pb[1] == 2 && pb[2] == 4 && pb[3] == 16, "a pointer shape %d, %dx%d", pb[1], pb[2], pb[3]);
+            pointers_defined++;
+        }
         break;
     case 0x08: /* OS_File 18: a filetype set */
         if (r->r[0] == 18 && r->r[2] == 0xFB2) { /* (an export made: AVI's type, which players know) */
@@ -3924,6 +3936,111 @@ static int script(int *b, int mask)
         return key_to(b, TL, 'm');
     case 5062:
         CHECK(re_project_markers(re_test_project()) == 0, "M on the first: %d left", re_project_markers(re_test_project()));
+        next(5070);
+        return key_to(b, TL, 0x18D);
+    /* ---- the pointer over the Timeline: four arrows over a clip's middle (a move), two at its end (a
+       trim), ][ with Ctrl (a roll), the Wimp's on the ruler and once it has left; nulls asked for while
+       it's over; dragging near the right edge scrolls ---- */
+    case 5070: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it); /* (the second clip: 29 frames, a clip after it) */
+        mark = it.start + it.length;      /* (its end) */
+        mark2_reports = it.start + it.length / 2;
+        ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) (mark2_reports * tl_scale);
+        ptr[1] = W[1].box[3] - TL_V1_TOP - 48; ptr[2] = 0; ptr[3] = TL; ptr[4] = -1;
+        next(5071);
+        memset(b, 0, 24);
+        b[0] = TL;
+        return 5; /* Pointer_Entering_Window */
+    }
+    case 5071:
+        if (!nulls)
+            return fail_quit("over the Timeline: no null events"), 0;
+        if (re_test_pointer() != PTR_MOVE && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_MOVE && pointer_shape == 2 && pointers_defined > 0,
+              "over a clip's middle: shape %d (OS_Byte 106 %d, %d defined) layout %s mid %d scale %g", re_test_pointer(), pointer_shape,
+              pointers_defined, layout(), mark2_reports, tl_scale);
+        ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) (mark * tl_scale) - 3;
+        next(5072);
+        return 0;
+    case 5072:
+        if (re_test_pointer() != PTR_TRIM && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_TRIM && pointer_shape == 2, "over a clip's end: shape %d", re_test_pointer());
+        ctrl_key = 1;
+        next(5073);
+        return 0;
+    case 5073:
+        if (re_test_pointer() != PTR_ROLL && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_ROLL, "over a clip's end with Ctrl: shape %d", re_test_pointer());
+        ctrl_key = 0;
+        ptr[1] = W[1].box[3] - 10; /* (the ruler) */
+        next(5074);
+        return 0;
+    case 5074:
+        if (re_test_pointer() != PTR_DEFAULT && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_DEFAULT && pointer_shape == 1, "over the ruler: shape %d (%d)", re_test_pointer(),
+              pointer_shape);
+        ptr[1] = W[1].box[3] - TL_V1_TOP - 48;
+        ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) (mark2_reports * tl_scale);
+        next(5075);
+        return 0;
+    case 5075:
+        if (re_test_pointer() != PTR_MOVE && fake_cs - phase_cs < 50)
+            return 0;
+        next(5076);
+        memset(b, 0, 24);
+        b[0] = TL;
+        return 4; /* Pointer_Leaving_Window */
+    case 5076:
+        CHECK(re_test_pointer() == PTR_DEFAULT && pointer_shape == 1, "left the Timeline: shape %d (%d)", re_test_pointer(),
+              pointer_shape);
+        mark = 0;
+        next(5077);
+        return key_to(b, TL, '+'); /* (zoomed in three times: more than the window shows) */
+    case 5077:
+        if (nulls)
+            return 0;
+        if (++mark < 3)
+            return key_to(b, TL, '+');
+        mark = W[1].scroll_x;
+        snprintf(saved_layout, sizeof(saved_layout), "%s", layout());
+        next(5078);
+        tl_scale = 64; /* (a clip moved: the second's middle, held near the right edge; the playhead stays) */
+        click_tl(b, mark2_reports, 0, 0x40);
+        tl_scale = 8;
+        ptr[0] = b[0]; ptr[1] = b[1];
+        return 6;
+    case 5078:
+        ptr[0] = W[1].box[2] - 10;
+        if (fake_cs - phase_cs < 100)
+            return 0;
+        CHECK(W[1].scroll_x > mark + 100 && re_test_position() > 0, "dragging at the right edge: scrolled %d to %d, at %d (box %d-%d, layout %s, len %d)",
+              mark, W[1].scroll_x, re_test_position(), W[1].box[0], W[1].box[2], layout(), re_project_length(re_test_project()));
+        next(5079);
+        return 7; /* the drag ends */
+    case 5079:
+        if (nulls)
+            return 0;
+        next(5081);
+        return key_to(b, TL, 0x188); /* F8: the move undone */
+    case 5081:
+        if (nulls)
+            return 0;
+        CHECK(!strcmp(layout(), saved_layout), "the move undone: %s, not %s", layout(), saved_layout);
+        mark = 0;
+        next(5080);
+        return key_to(b, TL, '-');
+    case 5080:
+        if (nulls)
+            return 0;
+        if (++mark < 3)
+            return key_to(b, TL, '-');
         next(270);
         return key_to(b, TL, 0x18D);
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
