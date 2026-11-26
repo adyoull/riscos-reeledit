@@ -26,6 +26,7 @@ struct re_copy
     re_sound_fx fx;       /* (a clip's, a video overlay's, a sound's) */
     re_motion motion;     /* (a clip's) */
     int effect;           /* (a clip's) */
+    re_framing framing;   /* (a clip's crop and turn) */
     re_key key;           /* (an overlay's) */
     re_okey okeys[RE_OKEYS]; /* (an overlay's keyframes) */
     int n_okeys;
@@ -78,6 +79,7 @@ re_copy *re_project_copy(re_project *p, int kind, int track, int i)
         re_project_sound_fx(p, i, &c->fx);
         re_project_motion(p, i, &c->motion);
         c->effect = re_project_effect(p, i);
+        re_project_framing(p, i, &c->framing);
         c->parent = parent_of(p->v1, i);
         if (c->parent)
             return c;
@@ -161,6 +163,7 @@ int re_project_paste(re_project *p, const re_copy *c, int frame, int *track)
         if (c->motion.kind > 0)
             re_project_set_motion(p, i, &c->motion);
         re_project_set_effect(p, i, c->effect);
+        re_project_set_framing(p, i, &c->framing);
         break;
     }
     case RE_COPY_OVERLAY: {

@@ -45,14 +45,15 @@ enum { C_LOOK = 1, C_BRIGHTNESS, C_CONTRAST, C_SATURATION, C_WARMTH, C_MIDTONES,
        O_PLACE, O_SIZE, O_OPACITY, O_TITLE, O_VOLUME, O_MUTE, A_VOLUME, A_MUTE,
        F_PAN, F_RUMBLE, F_VOICE, F_GATE, F_NORMAL, /* (F_: the sound's clean-up, of whatever is selected) */
        T_TABS, M_MOTION, M_AMOUNT, C_FILL, W_KIND, W_SOFT, W_REVERSE, C_EFFECT, O_KEY, O_TOL, P_LOUD,
-       O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL };
+       O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL,
+       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET };
 
 typedef struct
 {
     int kind, id;
     const char *label;
     int lo, hi, value;
-    char text[48];   /* a button's, a toggle's or a value's words */
+    char text[56];   /* a button's, a toggle's or a value's words */
     const char *third; /* (tabs: the third's name) */
 } control;
 
@@ -290,6 +291,17 @@ static int controls(control *c)
             n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Over the whole of the clip.");
             if (!it.picture && m.kind != 0)
                 n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "On a video: render previews to play it smoothly.");
+            re_framing fr;
+            re_project_framing(A.proj, A.sel, &fr);
+            n = add(c, n, K_HEADING, 0, "Crop and turn", 0, 0, 0, NULL);
+            n = add(c, n, K_SLIDER, M_ROTATE, "Turn", -180, 180, fr.rotate, NULL);
+            n = add(c, n, K_BUTTON, M_TURN, "", 0, 0, 0, "Turn a quarter clockwise");
+            n = add(c, n, K_SLIDER, M_CROPL, "Crop left", 0, RE_CROP_MAX, fr.left, NULL);
+            n = add(c, n, K_SLIDER, M_CROPR, "Crop right", 0, RE_CROP_MAX, fr.right, NULL);
+            n = add(c, n, K_SLIDER, M_CROPT, "Crop top", 0, RE_CROP_MAX, fr.top, NULL);
+            n = add(c, n, K_SLIDER, M_CROPB, "Crop bottom", 0, RE_CROP_MAX, fr.bottom, NULL);
+            if (!re_framing_none(&fr))
+                n = add(c, n, K_BUTTON, M_FRESET, "", 0, 0, 0, "Reset the crop and turn");
         } else if (I.tab == 0) {
             re_colour col;
             re_project_colour(A.proj, A.sel, &col);
@@ -388,7 +400,11 @@ static void value_text(const control *c, char *t, int size)
 {
     switch (c->id) {
     case C_CONTRAST: case C_SATURATION: case O_SIZE: case O_OPACITY: case W_SOFT: case O_TOL:
+    case M_CROPL: case M_CROPR: case M_CROPT: case M_CROPB:
         snprintf(t, size, "%d%%", c->value);
+        break;
+    case M_ROTATE: /* (degrees: Latin-1's sign) */
+        snprintf(t, size, "%+d\xB0", c->value);
         break;
     case C_VOLUME: case O_VOLUME: case A_VOLUME:
         snprintf(t, size, "%+d dB", c->value);
@@ -754,6 +770,21 @@ static int set(int id, int value)
             return 0;
         m.amount = value;
         done = re_project_set_motion(A.proj, A.sel, &m);
+        break;
+    }
+    case M_ROTATE: case M_TURN: case M_CROPL: case M_CROPR: case M_CROPT: case M_CROPB: case M_FRESET: {
+        re_framing fr;
+        if (re_project_framing(A.proj, A.sel, &fr))
+            return 0;
+        if (id == M_ROTATE) fr.rotate = value;
+        if (id == M_TURN) /* (to the next quarter round: floor(r / 90) + 1 quarters) */
+            fr.rotate = ((fr.rotate >= 0 ? fr.rotate / 90 : -((89 - fr.rotate) / 90)) + 1) * 90;
+        if (id == M_CROPL) fr.left = value;
+        if (id == M_CROPR) fr.right = value;
+        if (id == M_CROPT) fr.top = value;
+        if (id == M_CROPB) fr.bottom = value;
+        if (id == M_FRESET) memset(&fr, 0, sizeof(fr));
+        done = re_project_set_framing(A.proj, A.sel, &fr);
         break;
     }
     case F_PAN: case F_RUMBLE: case F_VOICE: case F_GATE: {
@@ -1165,6 +1196,7 @@ void in_click(int *b)
         normalise();
         break;
     case C_MUTE: case O_MUTE: case A_MUTE: case F_RUMBLE: case F_VOICE: case F_GATE: case W_REVERSE:
+    case M_TURN: case M_FRESET:
         if (set(k->id, 0)) {
             app_log("inspector: %s", k->label);
             app_edited();

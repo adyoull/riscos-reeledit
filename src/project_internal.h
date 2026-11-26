@@ -131,6 +131,10 @@ void rp_fit_colour(re_project *p);
 int rp_cut_effect(mlt_producer cut);
 void rp_cut_set_effect(re_project *p, mlt_producer cut, int kind);
 void rp_fit_effect(re_project *p);
+/* framing.c: a cut's crop and turn (1: it has them), set; the dissolves' ends given their clips' */
+int rp_cut_framing(mlt_producer cut, re_framing *f);
+void rp_cut_set_framing(re_project *p, mlt_producer cut, const re_framing *f);
+void rp_fit_framing(re_project *p);
 void rp_cut_key(mlt_producer cut, re_key *k);
 void rp_cut_set_key(re_project *p, mlt_producer cut, const re_key *k);
 int rp_cut_countdown(mlt_producer cut);

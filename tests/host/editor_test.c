@@ -2090,6 +2090,56 @@ static int script(int *b, int mask)
         re_motion_none(&m);
         re_project_set_motion(re_test_project(), 1, &m); /* (as it was) */
         app_edited();
+        next(4120);
+        return in_row(b, 5, 300, 0x400); /* Turn a quarter clockwise */
+    }
+    /* ---- crop and turn on the Motion page: a quarter turn, Turn at its left end (-180: half round),
+       Crop left at its end, Reset ---- */
+    case 4120: {
+        if (nulls)
+            return 0;
+        re_framing f;
+        re_project_framing(re_test_project(), 1, &f);
+        CHECK(f.rotate == 90 && !f.left, "Inspector: Turn a quarter: %d", f.rotate);
+        next(4121);
+        return in_row(b, 5, 300, 0x400); /* again: half round */
+    }
+    case 4121: {
+        if (nulls)
+            return 0;
+        re_framing f;
+        re_project_framing(re_test_project(), 1, &f);
+        CHECK(f.rotate == 180 && re_test_inspector_value(4) == 180, "Inspector: Turn a quarter again: %d (%d shown)",
+              f.rotate, re_test_inspector_value(4));
+        next(4122);
+        return in_row(b, 4, 212, 0x400); /* Turn: its left end, -180 (half round) */
+    }
+    case 4122: {
+        if (nulls)
+            return 0;
+        re_framing f;
+        re_project_framing(re_test_project(), 1, &f);
+        CHECK(f.rotate == 180, "Inspector: Turn at its left end: %d", f.rotate);
+        next(4123);
+        return in_row(b, 6, 480, 0x400); /* Crop left: its end */
+    }
+    case 4123: {
+        if (nulls)
+            return 0;
+        re_framing f;
+        re_project_framing(re_test_project(), 1, &f);
+        CHECK(f.left == RE_CROP_MAX && f.rotate == 180 && re_test_inspector_value(6) == RE_CROP_MAX,
+              "Inspector: Crop left to its end: %d", f.left);
+        shot("37b-crop");
+        next(4124);
+        return in_row(b, 10, 300, 0x400); /* Reset the crop and turn */
+    }
+    case 4124: {
+        if (nulls)
+            return 0;
+        re_framing f;
+        re_project_framing(re_test_project(), 1, &f);
+        CHECK(re_framing_none(&f), "Inspector: crop and turn reset: %d %d", f.left, f.rotate);
         next(4035);
         return click_tl(b, 40, 1, 0x400); /* the playhead to 40, in the second clip */
     }

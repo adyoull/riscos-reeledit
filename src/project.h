@@ -250,6 +250,28 @@ int re_project_set_motion(re_project *p, int item, const re_motion *m);
 /* The filter that does it, registered with MLT (re_mlt_start does it) */
 void re_motion_register(void);
 
+/* Crop and turn (framing.c): how much of each edge of a clip's picture is
+   cut off (% of its width or height, 0..RE_CROP_MAX), and how far it's
+   turned (degrees clockwise, -179..180); what's left made as big as fits
+   in the frame. */
+typedef struct
+{
+    int left, right, top, bottom;
+    int rotate;
+} re_framing;
+#define RE_CROP_MAX 45
+void re_framing_clamp(re_framing *f);
+int re_framing_none(const re_framing *f);
+/* The crop of a w x h picture, turned: its box's size (*bw x *bh) and the
+   scale that fits that in w x h */
+void re_framing_fit(int w, int h, const re_framing *f, double *bw, double *bh, double *scale);
+/* A clip's (0, or -1: not a clip; all 0: none), and set: 1 changed, 0 not.
+   Between begin and end too. */
+int re_project_framing(re_project *p, int item, re_framing *f);
+int re_project_set_framing(re_project *p, int item, const re_framing *f);
+/* The filter that does it (reframe.c), registered with MLT (re_mlt_start does it) */
+void re_framing_register(void);
+
 /* A clip's special effect (effect.c): re_effects' (0 None, Negative, Sketch,
    Posterise). A clip's (-1: not a clip), and set: 1 changed, 0 not. */
 #define RE_EFFECTS 4

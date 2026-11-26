@@ -2687,6 +2687,179 @@ static void frame_grab(const char *a, const char *b)
     re_project_close(p);
 }
 
+/* ---- crop and turn (framing.c, reframe.c): set (kept within bounds); the
+   picture cropped (what's left as big as fits), turned half round, turned
+   a quarter (on its side, black beside it); before a pan and zoom; split,
+   copied and pasted, a speed, undone; saved and opened; a dissolve's ends;
+   taken off ---- */
+static void framing(const char *a, const char *ramp, const char *out)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);    /* (320x180) */
+    re_project_add(p, ramp, -1); /* 1 */
+    re_item it;
+    re_project_item(p, 1, &it);
+    int s = it.start, n = it.length;
+    re_framing f, g;
+    CHECK(!re_project_framing(p, 1, &g) && re_framing_none(&g) && re_project_framing(p, 9, &g) == -1,
+          "framing: none at first");
+    memset(&f, 0, sizeof(f));
+    f.left = 60; /* (kept to RE_CROP_MAX) */
+    f.rotate = 270; /* (-90) */
+    CHECK(re_project_set_framing(p, 1, &f) == 1 && !re_project_framing(p, 1, &g) && g.left == RE_CROP_MAX
+              && g.rotate == -90 && re_project_set_framing(p, 1, &g) == 0,
+          "framing: kept within bounds: %d, %d", g.left, g.rotate);
+    re_project_undo(p);
+    CHECK(!re_project_framing(p, 1, &g) && re_framing_none(&g), "framing: undone");
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    /* cropped by a quarter all round: the middle half, twice the size */
+    f.left = f.right = f.top = f.bottom = 25;
+    f.rotate = 0;
+    re_project_set_framing(p, 1, &f);
+    re_engine_refresh(e);
+    int l = luma_xy(e, s + 2, 2, 90), m = luma_xy(e, s + 2, 160, 90), r = luma_xy(e, s + 2, 317, 90);
+    CHECK(abs(l - ramp_y(81)) <= 4 && abs(m - ramp_y(160)) <= 4 && abs(r - ramp_y(238)) <= 4,
+          "framing: cropped: %d %d %d (want %d %d %d)", l, m, r, ramp_y(81), ramp_y(160), ramp_y(238));
+    /* only the sides: what's left at its own size, black beside it */
+    f.top = f.bottom = 0;
+    re_project_set_framing(p, 1, &f);
+    re_engine_refresh(e);
+    l = luma_xy(e, s + 2, 2, 90);
+    m = luma_xy(e, s + 2, 100, 90);
+    r = luma_xy(e, s + 2, 317, 90);
+    CHECK(abs(l - 16) <= 3 && abs(r - 16) <= 3 && abs(m - ramp_y(100)) <= 4,
+          "framing: the sides cropped: %d, %d (black), %d (want %d)", l, r, m, ramp_y(100));
+    /* turned half round: right to left */
+    memset(&f, 0, sizeof(f));
+    f.rotate = 180;
+    re_project_set_framing(p, 1, &f);
+    re_engine_refresh(e);
+    l = luma_xy(e, s + 2, 2, 90);
+    r = luma_xy(e, s + 2, 317, 90);
+    CHECK(abs(l - ramp_y(317)) <= 4 && abs(r - ramp_y(2)) <= 4, "framing: turned half round: %d %d", l, r);
+    uint8_t *rgba = NULL; /* (a saved frame: RGBA, made from it) */
+    int gw = 0, gh = 0;
+    CHECK(!re_engine_grab(e, s + 2, 0, 0, &rgba, &gw, &gh) && gw == 320 && rgba[(90 * 320 + 2) * 4] > 230
+              && rgba[(90 * 320 + 317) * 4] < 25,
+          "framing: a saved frame turned too: %d, %d", rgba ? rgba[(90 * 320 + 2) * 4] : -1,
+          rgba ? rgba[(90 * 320 + 317) * 4] : -1);
+    free(rgba);
+    /* a quarter clockwise: its left at the top, black beside it */
+    f.rotate = 90;
+    re_project_set_framing(p, 1, &f);
+    re_engine_refresh(e);
+    int side = luma_xy(e, s + 2, 20, 90), top = luma_xy(e, s + 2, 160, 20), bottom = luma_xy(e, s + 2, 160, 160);
+    /* (9/16 the size: the frame's y 20 shows the picture's x 160 - 69.5 * 16 / 9) */
+    CHECK(abs(side - 16) <= 3 && abs(top - ramp_y(36)) <= 5 && abs(bottom - ramp_y(284)) <= 5,
+          "framing: a quarter: %d beside, %d at the top (want %d), %d at the bottom (want %d)", side, top, ramp_y(36),
+          bottom, ramp_y(284));
+    /* with a pan and zoom: the crop first (the motion moves over the cropped picture) */
+    re_motion mo;
+    mo.kind = 1;
+    mo.amount = 50;
+    memset(&f, 0, sizeof(f));
+    re_project_set_framing(p, 1, &f); /* (none: the crop's filter put on after the motion's) */
+    re_project_set_motion(p, 1, &mo);
+    f.left = 10;
+    re_project_set_framing(p, 1, &f);
+    long fi = -1, ai = -1;
+    if (!re_project_save(p, out)) { /* (the order of the filters in the saved file: MLT's) */
+        FILE *sf = fopen(out, "r");
+        static char xml[1 << 16];
+        size_t got = sf ? fread(xml, 1, sizeof(xml) - 1, sf) : 0;
+        xml[got] = 0;
+        if (sf)
+            fclose(sf);
+        char *x = strstr(xml, ">reeledit_framing<"), *y = strstr(xml, ">affineSizePosition<");
+        fi = x ? x - xml : -1;
+        ai = y ? y - xml : -1;
+    }
+    CHECK(fi >= 0 && ai >= 0 && fi < ai, "framing: before the pan and zoom: %ld, %ld", fi, ai);
+    re_motion_none(&mo);
+    re_project_set_motion(p, 1, &mo);
+    /* split: both parts; a speed; copied and pasted */
+    f.rotate = 180;
+    re_project_set_framing(p, 1, &f);
+    re_project_split(p, s + n / 2);
+    CHECK(!re_project_framing(p, 2, &g) && g.left == 10 && g.rotate == 180, "framing: split: %d %d", g.left,
+          g.rotate);
+    re_project_undo(p);
+    re_project_set_framing(p, 0, &f); /* (a video's: a picture has no speed) */
+    CHECK(re_project_speed(p, 0, 50) == 1 && !re_project_framing(p, 0, &g) && g.left == 10 && g.rotate == 180,
+          "framing: kept through a speed change: %d %d", g.left, g.rotate);
+    re_project_undo(p);
+    re_project_undo(p);
+    re_copy *c = re_project_copy(p, RE_COPY_CLIP, 0, 1);
+    re_project_item(p, 1, &it);
+    int pasted = c ? re_project_paste(p, c, it.start + it.length, NULL) : -1;
+    CHECK(pasted > 0 && !re_project_framing(p, pasted, &g) && g.left == 10 && g.rotate == 180,
+          "framing: pasted: %d: %d %d", pasted, g.left, g.rotate);
+    re_copy_free(c);
+    re_project_undo(p);
+    /* saved and opened */
+    CHECK(!re_project_save(p, out) && count(out, "reeledit_framing") == 2, "framing: saved: %d",
+          count(out, "reeledit_framing"));
+    re_engine_close(e);
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && !re_project_framing(p, 1, &g) && g.left == 10 && g.rotate == 180, "framing: opened: %d %d",
+          p ? g.left : -9, p ? g.rotate : -9);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    re_project_item(p, 1, &it);
+    l = luma_xy(e, it.start + 2, 160, 90);
+    CHECK(l >= 0 && abs(l - ramp_y(160 + 16)) <= 5, "framing: opened: the middle %d (want %d)", l, ramp_y(176));
+    /* a dissolve into the next clip: its end turned as the clip is */
+    re_project_add(p, ramp, -1);
+    int d = re_project_dissolve(p, 1, 10, 0);
+    re_engine_refresh(e);
+    re_item di;
+    re_project_item(p, d, &di);
+    int during = luma_xy(e, di.start + 1, 40, 90);
+    /* (mostly the turned clip: at the left, the picture's x 296) */
+    CHECK(d > 0 && during > ramp_y(200), "framing: through a dissolve: %d at x 40 (want bright)", during);
+    /* taken off */
+    memset(&f, 0, sizeof(f));
+    CHECK(re_project_set_framing(p, 1, &f) == 1 && !re_project_framing(p, 1, &g) && re_framing_none(&g),
+          "framing: taken off");
+    re_engine_refresh(e);
+    re_project_item(p, 1, &it);
+    l = luma_xy(e, it.start + 2, 2, 90);
+    CHECK(abs(l - ramp_y(2)) <= 3, "framing: as it was: %d", l);
+    re_engine_close(e);
+    re_project_close(p);
+    /* a big picture cropped: asked for bigger, so the part kept is sharp (fine stripes still there) */
+    int bw = 1280, bh = 720;
+    uint8_t *big = malloc((size_t) bw * bh * 4);
+    for (int y = 0; big && y < bh; y++)
+        for (int x = 0; x < bw; x++) {
+            uint8_t v = (x / 2) % 2 ? 255 : 0;
+            uint8_t *q = big + ((size_t) y * bw + x) * 4;
+            q[0] = q[1] = q[2] = v;
+            q[3] = 255;
+        }
+    CHECK(big && !re_still_write_png("stripes-test.png", big, bw, bh), "framing: no stripes picture");
+    free(big);
+    p = re_project_new();
+    re_project_add(p, a, -1);
+    re_project_add(p, "stripes-test.png", -1);
+    f.left = f.right = f.top = f.bottom = 37;
+    f.rotate = 0;
+    re_project_set_framing(p, 1, &f);
+    re_project_item(p, 1, &it);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int edges = 0, prev = luma_xy(e, it.start + 2, 100, 90);
+    for (int x = 101; prev >= 0 && x < 220; x++) {
+        int v = shown_luma[90 * 320 + x];
+        edges += abs(v - prev) > 60;
+        prev = v;
+    }
+    CHECK(edges > 30, "framing: a big picture cropped: %d sharp edges in 120 pixels (want stripes)", edges);
+    re_engine_close(e);
+    re_project_close(p);
+    remove("stripes-test.png");
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4117,6 +4290,7 @@ int main(int argc, char **argv)
     dragged_overlays(a, argv[10], out);
     titles_moving(a, out);
     volume_keys(argv[9], argv[15], out);
+    framing(a, argv[13], out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);
