@@ -38,6 +38,7 @@ void rp_changed(re_project *p)
     rp_fit_fades(p);
     rp_fit_sound(p);
     rp_fit_sound_fx(p);
+    rp_fit_volume_keys(p);
     rp_fit_colour(p);
     rp_fit_motion(p);
     rp_fit_effect(p);
@@ -310,6 +311,7 @@ static int adopt(re_project *p, mlt_producer prod)
     rp_relink(p);
     rp_fit_sound(p);
     rp_fit_sound_fx(p);
+    rp_fit_volume_keys(p);
     rp_fit_colour(p);
     rp_fit_motion(p);
     rp_fit_effect(p);
@@ -585,6 +587,7 @@ int rp_split_at(re_project *p, int frame)
         rp_cut_mute(p, mlt_playlist_get_clip(p->v1, i + 1), 1);
     if (volume)
         rp_cut_set_volume(p, mlt_playlist_get_clip(p->v1, i + 1), volume);
+    rp_cut_copy_vkeys(mlt_playlist_get_clip(p->v1, i), mlt_playlist_get_clip(p->v1, i + 1));
     rp_cut_set_colour(p, mlt_playlist_get_clip(p->v1, i + 1), &colour);
     rp_cut_set_sound_fx(p, mlt_playlist_get_clip(p->v1, i + 1), &fx);
     rp_cut_set_effect(p, mlt_playlist_get_clip(p->v1, i + 1), effect);

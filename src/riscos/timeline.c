@@ -58,6 +58,7 @@
 #define MARK_COLOUR   0xB0601800u /* (24, 96, 176): the marks' lines */
 #define MARKER_COLOUR 0x00A0F000u /* (240, 160, 0): markers (marks.c), on the ruler with their names */
 #define MARKER_NAME_W 240         /* a marker's name, at most (OS units) */
+#define VKEY_COLOUR   0x00E0FF00u /* (255, 224, 0): volume keyframes' line and points over a sound's waveform */
 #define OVERLAY_COLOUR 0x80A03000u /* (48, 160, 128): V2's pictures */
 #define SOUND_COLOUR 0x50B05000u /* (80, 176, 80): a clip's sound fades, wedges along its bottom */
 #define MUTED_COLOUR 0x2828B000u /* (176, 40, 40): a muted clip's bottom edge */
@@ -454,6 +455,31 @@ static void text(const char *s, int x, int y, unsigned fg, unsigned bg)
     ro_swi(Wimp_TextOp, &r);
 }
 
+/* A sound's volume keyframes (clipsound.c), over its waveform: a line
+   from -36 dB (the bottom, y0) to +12 (the top, y0 + h), a point at each */
+static void draw_vkeys(int kind, int track, int i, int start, int length, int ox, int y0, int h)
+{
+    re_vkey k[RE_VKEYS];
+    int n = re_project_vkeys(A.proj, kind, track, i, k, RE_VKEYS);
+    if (n <= 0)
+        return;
+    colour(VKEY_COLOUR);
+    for (int j = -1; j < n; j++) { /* (from its start to the first, between them, the last to its end) */
+        int fa = j < 0 ? 0 : k[j].frame, fb = j + 1 < n ? k[j + 1].frame : length - 1;
+        int da = j < 0 ? k[0].db : k[j].db, db = j + 1 < n ? k[j + 1].db : k[n - 1].db;
+        int ya = y0 + h * ((da < -36 ? -36 : da) + 36) / 48, yb = y0 + h * ((db < -36 ? -36 : db) + 36) / 48;
+        plot(4, ox + x_of(start + fa), ya);
+        plot(5, ox + x_of(start + fb), yb);
+        plot(4, ox + x_of(start + fa), ya + 2);
+        plot(5, ox + x_of(start + fb), yb + 2);
+    }
+    for (int j = 0; j < n; j++) {
+        int x = ox + x_of(start + k[j].frame), y = y0 + h * ((k[j].db < -36 ? -36 : k[j].db) + 36) / 48;
+        triangle(x - 8, y, x + 8, y, x, y + 8);
+        triangle(x - 8, y, x + 8, y, x, y - 8);
+    }
+}
+
 /* A text as it fits a width (OS units) in the desktop font: cut short with
    an ellipsis (RISC OS's character &8C) if it doesn't */
 static int text_width(const char *s)
@@ -735,6 +761,7 @@ static void draw_audio(int ox, int oy, int f0, int f1, int cx0, int cy0, int cx1
             if (wb.x1 >= wb.x0)
                 pv_wave(re_project_audio_file(A.proj, k, i), &ps, ox + x_of(a.start), T.scale, y0 + inset,
                         y1 - y0 - 2 * inset, AUDIO_WAVE, &wb);
+            draw_vkeys(RE_SOUND_AUDIO, k, i, a.start, a.length, ox, y0 + inset, y1 - y0 - 2 * inset);
             draw_sound(a.start, a.length, a.fade_in, a.fade_out, a.muted, ox, x0 + inset, x1 - inset, y0 + inset, 12);
             if (sel && x1 - x0 > 4 * inset) {
                 colour(0x2080F000);
@@ -886,6 +913,7 @@ static void draw(int *b)
                                    it.volume, it.muted, it.speed,      it.source_length};
                     pv_wave(file, &ps, ox + x_of(it.start), T.scale, track_y0 + inset, WAVE_H - inset, WAVE_COLOUR,
                             &in_box);
+                    draw_vkeys(RE_SOUND_CLIP, 0, i, it.start, it.length, ox, track_y0 + inset, WAVE_H - inset);
                 }
                 int head_x = ox + x_of(it.start) + inset, tw = pv_thumb_width(THUMB_H);
                 int tail_x = ox + x_of(it.start + it.length) - 2 - inset - tw;

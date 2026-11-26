@@ -152,6 +152,10 @@ void rp_cut_set_sound_fx(re_project *p, mlt_producer cut, const re_sound_fx *fx)
 void rp_fit_sound_fx(re_project *p);
 int rp_cut_volume(mlt_producer cut);                          /* dB (0: as it is) */
 void rp_cut_set_volume(re_project *p, mlt_producer cut, int db);
+/* (clipsound.c: volume keyframes on a cut, in its file's frames) */
+void rp_fit_volume_keys(re_project *p);  /* after every edit: each cut's volume filter made to follow them */
+void rp_cut_copy_vkeys(mlt_producer from, mlt_producer to);
+mlt_producer rp_sound_cut(re_project *p, int kind, int track, int i); /* (soundfx.c: a clip's, an overlay's, a sound's) */
 void rp_fit_sound(re_project *p);
 
 /* track.c: tracks of separate items (V2, the audio tracks): their number

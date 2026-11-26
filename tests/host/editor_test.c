@@ -98,6 +98,7 @@ enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL, PTR_SIZE }; /* (pointers.c's s
 typedef struct { int x0, y0, x1, y1; } pic_box;
 int app_picture_box(pic_box *box);
 int re_test_ov_selected(void);
+int re_test_inspector_value(int row);
 int re_test_clips_selected(void);
 int re_test_audio_selected(int *track);
 static int au_track_sel(void) { int t; re_test_audio_selected(&t); return t; }
@@ -427,6 +428,8 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             colours_seen |= 4;
         if ((unsigned) r->r[0] == 0x00A0F000u) /* (a marker: MARKER_COLOUR) */
             colours_seen |= 8;
+        if ((unsigned) r->r[0] == 0x00E0FF00u) /* (volume keys: VKEY_COLOUR) */
+            colours_seen |= 16;
         break;
     case 0x55FC0: r->r[0] = 5; ssb_playing = 0; ssb_added = ssb_played = 0; break;
     case 0x55FC1: ssb_closes++; ssb_playing = 0; break;
@@ -1925,6 +1928,75 @@ static int script(int *b, int mask)
         re_project_set_sound_fx(re_test_project(), 1, &none); /* (back as it was) */
         re_project_volume(re_test_project(), 1, mark);
         app_edited();
+        re_project_item(re_test_project(), 1, &it);
+        next(4106);
+        return click_tl(b, it.start + 10, 1, 0x400); /* (the playhead into the clip) */
+    }
+    case 4106:
+        if (nulls)
+            return 0;
+        next(4100);
+        return in_row(b, 8, 300, 0x400); /* Volume keys: on */
+    /* ---- volume keyframes in the Inspector: on (two keys, at its start and the playhead); the Volume
+       slider sets the key at the playhead; drawn over the waveform; Next key; Delete; off ---- */
+    case 4100: {
+        if (nulls)
+            return 0;
+        re_vkey k[4];
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        int n = re_project_vkeys(re_test_project(), RE_SOUND_CLIP, 0, 1, k, 4), f = re_test_position() - it.start;
+        CHECK(n == 2 && k[0].frame == 0 && k[1].frame == f, "Inspector: Volume keys on: %d keys (the playhead %d in)", n, f);
+        mark = f;
+        next(4101);
+        return in_row(b, 1, 212, 0x400); /* Volume, at its left end: -36 dB, a key at the playhead */
+    }
+    case 4101: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        int lv = re_project_vkey_level(re_test_project(), RE_SOUND_CLIP, 0, 1, mark);
+        CHECK(lv == -36 && re_test_inspector_value(1) == -36 && re_project_vkey_level(re_test_project(), RE_SOUND_CLIP, 0, 1, 0) == it.volume,
+              "Inspector: Volume with keys: the key here %d dB, at its start %d", lv,
+              re_project_vkey_level(re_test_project(), RE_SOUND_CLIP, 0, 1, 0));
+        all_text[0] = 0;
+        colours_seen = 0;
+        next(4102);
+        b[0] = TL;
+        return 1;
+    }
+    case 4102:
+        CHECK(colours_seen & 16, "the volume keys not drawn over the waveform");
+        shot("40-volume-keys");
+        next(4103);
+        return in_row(b, 9, 300, 0x400); /* Go to the next volume key (from the last: the first) */
+    case 4103: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        CHECK(re_test_position() == it.start && re_test_inspector_value(1) == it.volume,
+              "Inspector: Next volume key: at %d, not %d; the Volume %d", re_test_position(), it.start,
+              re_test_inspector_value(1));
+        next(4104);
+        return in_row(b, 10, 300, 0x400); /* Delete the volume key here */
+    }
+    case 4104: {
+        if (nulls)
+            return 0;
+        re_vkey k[4];
+        int n = re_project_vkeys(re_test_project(), RE_SOUND_CLIP, 0, 1, k, 4);
+        CHECK(n == 1 && k[0].frame == mark, "Inspector: the key deleted: %d left", n);
+        next(4105);
+        return in_row(b, 8, 300, 0x400); /* Volume keys: off */
+    }
+    case 4105: {
+        if (nulls)
+            return 0;
+        re_vkey k[4];
+        int n = re_project_vkeys(re_test_project(), RE_SOUND_CLIP, 0, 1, k, 4);
+        CHECK(n == 0, "Inspector: Volume keys off: %d left (%d at %d)", n, n ? k[0].frame : -1, n ? k[0].db : 0);
         next(4010);
         return key_to(b, TL, 9); /* Ctrl-I: closed */
     }

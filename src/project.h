@@ -523,6 +523,28 @@ int re_project_save(re_project *p, const char *file);
 /* The same, a copy (to export from): modified as it was */
 int re_project_save_copy(re_project *p, const char *file);
 
+/* ---- volume keyframes (clipsound.c): a sound's level changing over its
+   length, moving straight from each keyframe to the next (the music
+   brought down under speech, then up again). Of a V1 clip, a video
+   overlay or a sound on an audio track (kind; track: an audio track's;
+   i: its index). frame: from its start. Kept with the file's frames, so
+   trimming or splitting the clip keeps them on the same sound. While it
+   has any, its level is theirs (before the first, the first's; after the
+   last, the last's), and its flat volume is kept for when they're
+   cleared. ---- */
+enum { RE_SOUND_CLIP, RE_SOUND_OVERLAY, RE_SOUND_AUDIO };
+typedef struct
+{
+    int frame, db; /* (dB: -60 to +12) */
+} re_vkey;
+#define RE_VKEYS 32
+int re_project_vkeys(re_project *p, int kind, int track, int i, re_vkey *k, int max); /* their number (in order) */
+int re_project_vkey_set(re_project *p, int kind, int track, int i, int frame, int db); /* 1 changed, 0 not */
+int re_project_vkey_remove(re_project *p, int kind, int track, int i, int frame);      /* 1 removed, 0 not */
+int re_project_vkeys_clear(re_project *p, int kind, int track, int i);                 /* 1 cleared, 0 none */
+/* Its level at a frame from its start: its keyframes', or its flat volume */
+int re_project_vkey_level(re_project *p, int kind, int track, int i, int frame);
+
 /* ---- markers (markers.c): named places on the timeline, saved with the
    project and undone with it; a marker marks a frame of the project, not a
    clip (edits don't move it); at most one a frame, kept in frame order ---- */

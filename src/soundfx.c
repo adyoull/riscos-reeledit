@@ -122,7 +122,7 @@ void rp_fit_sound_fx(re_project *p)
 }
 
 /* The cut of an item: kind 0 a clip (i), 1 an overlay (i), 2 a sound (track k, i) */
-static mlt_producer cut_of(re_project *p, int kind, int k, int i)
+mlt_producer rp_sound_cut(re_project *p, int kind, int k, int i)
 {
     mlt_playlist pl;
     int e;
@@ -141,7 +141,7 @@ static mlt_producer cut_of(re_project *p, int kind, int k, int i)
 
 static int get(re_project *p, int kind, int k, int i, re_sound_fx *fx)
 {
-    mlt_producer cut = cut_of(p, kind, k, i);
+    mlt_producer cut = rp_sound_cut(p, kind, k, i);
     rp_cut_sound_fx(cut, fx);
     return cut && (kind == 2 || rp_cut_has_sound(cut)) ? 0 : -1;
 }
@@ -154,7 +154,7 @@ static int set(re_project *p, int kind, int k, int i, const re_sound_fx *fx)
         return 0;
     if (!p->in_edit)
         rp_checkpoint(p);
-    rp_cut_set_sound_fx(p, cut_of(p, kind, k, i), &want);
+    rp_cut_set_sound_fx(p, rp_sound_cut(p, kind, k, i), &want);
     rp_changed(p);
     return 1;
 }

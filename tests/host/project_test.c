@@ -2234,6 +2234,91 @@ static void export(const char *a, const char *snd, const char *proj, const char 
           re_export_bitrate(640, 360, 25, RE_EXPORT_SMALL), re_export_bitrate(160, 90, 25, RE_EXPORT_HIGH));
 }
 
+/* ---- volume keyframes: a clip's level from -30 dB to 0 (heard so), its
+   level between; split (each part keeps them on the same sound); undone;
+   cleared (the flat volume back); a sound on an audio track's; a
+   dissolve's ends; saved and opened ---- */
+static int both_peak(re_project *p, int frame)
+{
+    int l = chan_peak(p, frame, 0), r = chan_peak(p, frame, 1);
+    return l > r ? l : r;
+}
+
+static void volume_keys(const char *snd, const char *tone, const char *out)
+{
+    re_project *p = re_project_new();
+    re_project_add(p, snd, -1);
+    int full = both_peak(p, 45);
+    re_vkey k[8];
+    CHECK(re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 0, -30) && re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 40, 0)
+              && !re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 40, 0) && re_project_vkeys(p, RE_SOUND_CLIP, 0, 0, k, 8) == 2
+              && k[1].frame == 40 && k[1].db == 0,
+          "volume keys: set: %d", re_project_vkeys(p, RE_SOUND_CLIP, 0, 0, k, 8));
+    CHECK(re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 20) == -15 && re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 60) == 0,
+          "volume keys: the level at 20: %d", re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 20));
+    int quiet = both_peak(p, 2), mid = both_peak(p, 20), loud = both_peak(p, 45);
+    CHECK(full > 1000 && quiet < full / 20 && mid > quiet * 3 && mid < full / 2 && loud > full * 9 / 10,
+          "volume keys: heard: %d, %d, %d (as it is: %d)", quiet, mid, loud, full);
+    CHECK(re_project_split(p, 30) && re_project_vkeys(p, RE_SOUND_CLIP, 0, 1, k, 8) == 2 && k[1].frame == 10
+              && re_project_vkey_level(p, RE_SOUND_CLIP, 0, 1, 0) == -8,
+          "volume keys: split: the second part's at %d, its level at its start %d", k[1].frame,
+          re_project_vkey_level(p, RE_SOUND_CLIP, 0, 1, 0));
+    CHECK(both_peak(p, 45) > full * 9 / 10 && both_peak(p, 2) < full / 20, "volume keys: heard after the split: %d %d",
+          both_peak(p, 2), both_peak(p, 45));
+    CHECK(re_project_undo(p) && re_project_vkeys(p, RE_SOUND_CLIP, 0, 0, k, 8) == 2 && re_project_items(p) == 1,
+          "volume keys: the split undone");
+    CHECK(re_project_volume(p, 0, -6) == 1 && re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 45) == 0,
+          "volume keys: a flat volume while keyed: %d", re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 45));
+    CHECK(re_project_vkey_remove(p, RE_SOUND_CLIP, 0, 0, 40) && re_project_vkeys(p, RE_SOUND_CLIP, 0, 0, k, 8) == 1
+              && re_project_vkeys_clear(p, RE_SOUND_CLIP, 0, 0) && !re_project_vkeys_clear(p, RE_SOUND_CLIP, 0, 0),
+          "volume keys: removed, cleared");
+    re_item it;
+    re_project_item(p, 0, &it);
+    int back = both_peak(p, 45);
+    CHECK(it.volume == -6 && back < full * 6 / 10 && back > full * 4 / 10, "volume keys: cleared: the flat -6 dB back: %d (%d of %d)",
+          it.volume, back, full);
+    /* trimmed at its start: the keys stay on the same sound (the level at the new start: -15 dB, as at file
+       frame 20) */
+    re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 0, -30);
+    re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 40, 0);
+    re_project_begin(p);
+    re_project_item(p, 0, &it);
+    int trimmed = re_project_set_in_out(p, 0, it.in + 20, it.out);
+    re_project_end(p);
+    int at0 = both_peak(p, 2), at25 = both_peak(p, 25);
+    CHECK(trimmed && re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 0) == -15 && at0 > full / 12 && at0 < full / 3
+              && at25 > full * 9 / 10,
+          "volume keys: trimmed: the level at its start %d dB, heard %d then %d (of %d)",
+          re_project_vkey_level(p, RE_SOUND_CLIP, 0, 0, 0), at0, at25, full);
+    re_project_vkeys_clear(p, RE_SOUND_CLIP, 0, 0);
+    /* a dissolve: its ends follow their clips' keys (both -60: the dissolve quiet) */
+    re_project_add(p, snd, -1);
+    int d = re_project_dissolve(p, 0, 10, 1);
+    re_item di;
+    re_project_item(p, d, &di);
+    int loud_mix = both_peak(p, di.start + 5);
+    re_project_vkey_set(p, RE_SOUND_CLIP, 0, 0, 0, -60);
+    re_project_vkey_set(p, RE_SOUND_CLIP, 0, d + 1, 0, -60);
+    int quiet_mix = both_peak(p, di.start + 5);
+    CHECK(d > 0 && loud_mix > full / 2 && quiet_mix < full / 50, "volume keys: a dissolve's ends: %d, then %d", loud_mix,
+          quiet_mix);
+    re_project_undo(p);
+    re_project_undo(p);
+    re_project_undo(p);
+    re_project_undo(p);
+    /* a sound on an audio track */
+    int ak = -1, ai = -1;
+    CHECK(re_project_audio_add(p, tone, 0, 50, &ak, &ai) == 0 && re_project_vkey_set(p, RE_SOUND_AUDIO, ak, ai, 10, -12)
+              && re_project_vkey_level(p, RE_SOUND_AUDIO, ak, ai, 30) == -12,
+          "volume keys: a sound's: track %d, %d", ak, ai);
+    CHECK(re_project_save(p, out) == 0, "volume keys: not saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_vkeys(p, RE_SOUND_AUDIO, 0, 0, k, 8) == 1 && k[0].frame == 10 && k[0].db == -12,
+          "volume keys: saved and opened");
+    re_project_close(p);
+}
+
 /* ---- titles that move (title.h): typed a letter at a time (the picture
    the whole text's size, letters shown as frames pass); rolled up the
    frame as end credits (below it, in the middle, above it; taller than
@@ -4031,6 +4116,7 @@ int main(int argc, char **argv)
     markers(a, b, out);
     dragged_overlays(a, argv[10], out);
     titles_moving(a, out);
+    volume_keys(argv[9], argv[15], out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

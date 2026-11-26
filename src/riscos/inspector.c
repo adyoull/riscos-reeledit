@@ -45,7 +45,7 @@ enum { C_LOOK = 1, C_BRIGHTNESS, C_CONTRAST, C_SATURATION, C_WARMTH, C_MIDTONES,
        O_PLACE, O_SIZE, O_OPACITY, O_TITLE, O_VOLUME, O_MUTE, A_VOLUME, A_MUTE,
        F_PAN, F_RUMBLE, F_VOICE, F_GATE, F_NORMAL, /* (F_: the sound's clean-up, of whatever is selected) */
        T_TABS, M_MOTION, M_AMOUNT, C_FILL, W_KIND, W_SOFT, W_REVERSE, C_EFFECT, O_KEY, O_TOL, P_LOUD,
-       O_KEYS, O_KEYNEXT, O_KEYDEL };
+       O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL };
 
 typedef struct
 {
@@ -122,6 +122,72 @@ static int key_here(const re_overlay *o)
         if (k[i].frame == f)
             return i;
     return -1;
+}
+
+/* ---- volume keyframes: the selection's sound (a clip's, a video overlay's, a sound's), its start
+   and length, as kind, track, i for re_project_vkey_* (0, or -1: none) ---- */
+static int sound_of(int *kind, int *track, int *i, int *start, int *length)
+{
+    re_item it;
+    re_overlay o;
+    re_audio a;
+    *track = 0;
+    if (A.sel >= 0 && !re_project_item(A.proj, A.sel, &it) && !it.gap && !it.mix && it.sound) {
+        *kind = RE_SOUND_CLIP, *i = A.sel, *start = it.start, *length = it.length;
+        return 0;
+    }
+    if (A.ov_sel >= 0 && !re_project_overlay(A.proj, A.ov_sel, &o) && o.sound) {
+        *kind = RE_SOUND_OVERLAY, *i = A.ov_sel, *start = o.start, *length = o.length;
+        return 0;
+    }
+    if (A.au_sel >= 0 && !re_project_audio(A.proj, A.au_track, A.au_sel, &a)) {
+        *kind = RE_SOUND_AUDIO, *track = A.au_track, *i = A.au_sel, *start = a.start, *length = a.length;
+        return 0;
+    }
+    return -1;
+}
+
+/* The playhead's frame in the selection's sound */
+static int vkey_frame(int start, int length)
+{
+    int f = app_position() - start;
+    return f < 0 ? 0 : f > length - 1 ? length - 1 : f;
+}
+
+/* Its volume keyframes' rows (at the end; its Volume slider, c[slider], given the level at the playhead
+   when it has them) */
+static int vkey_rows(control *c, int n, int slider)
+{
+    int kind, track, i, start, length;
+    re_vkey k[RE_VKEYS];
+    if (sound_of(&kind, &track, &i, &start, &length))
+        return n;
+    int nk = re_project_vkeys(A.proj, kind, track, i, k, RE_VKEYS), f = vkey_frame(start, length), here = 0;
+    if (nk) /* (the slider: the level at the playhead) */
+        c[slider].value = re_project_vkey_level(A.proj, kind, track, i, f);
+    for (int j = 0; j < nk; j++)
+        here |= k[j].frame == f;
+    char kt[32];
+    snprintf(kt, sizeof(kt), nk ? "On: %d" : "Off", nk);
+    n = add(c, n, K_TOGGLE, V_KEYS, "Volume keys", 0, 1, nk > 0, kt);
+    if (nk) {
+        n = add(c, n, K_BUTTON, V_KEYNEXT, "", 0, 0, 0, "Go to the next volume key");
+        if (here)
+            n = add(c, n, K_BUTTON, V_KEYDEL, "", 0, 0, 0, "Delete the volume key here");
+        else
+            n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Move the Volume to put a key here.");
+    }
+    return n;
+}
+
+/* A volume set: a keyframe at the playhead if it has keyframes (1 changed, 0 not; -1: none: set as it is) */
+static int vkey_volume(int db)
+{
+    int kind, track, i, start, length;
+    re_vkey k[1];
+    if (sound_of(&kind, &track, &i, &start, &length) || !re_project_vkeys(A.proj, kind, track, i, k, 1))
+        return -1;
+    return re_project_vkey_set(A.proj, kind, track, i, vkey_frame(start, length), db);
 }
 
 /* An overlay's place, size or opacity (-1: as it is) set: a keyframe at the playhead if it has keyframes,
@@ -242,9 +308,11 @@ static int controls(control *c)
                 n = add(c, n, K_TEXT, 0, "", 0, 0, 0, v);
             }
         } else if (it.sound) {
+            int sl = n;
             n = add(c, n, K_SLIDER, C_VOLUME, "Volume", -36, 12, it.volume, NULL);
             n = add(c, n, K_TOGGLE, C_MUTE, "Mute", 0, 1, it.muted, it.muted ? "Muted" : "Not muted");
             n = fx_rows(c, n);
+            n = vkey_rows(c, n, sl);
         } else {
             n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "This clip has no sound.");
         }
@@ -294,15 +362,19 @@ static int controls(control *c)
                     n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Change a setting to put a keyframe here.");
             }
         } else {
+            int sl = n;
             n = add(c, n, K_SLIDER, O_VOLUME, "Volume", -36, 12, o.volume, NULL);
             n = add(c, n, K_TOGGLE, O_MUTE, "Mute", 0, 1, o.muted, o.muted ? "Muted" : "Not muted");
             n = fx_rows(c, n);
+            n = vkey_rows(c, n, sl);
         }
     } else if (A.au_sel >= 0 && !re_project_audio(A.proj, A.au_track, A.au_sel, &a)) {
         n = add(c, n, K_HEADING, 0, "Sound", 0, 0, 0, NULL);
+        int sl = n;
         n = add(c, n, K_SLIDER, A_VOLUME, "Volume", -36, 12, a.volume, NULL);
         n = add(c, n, K_TOGGLE, A_MUTE, "Mute", 0, 1, a.muted, a.muted ? "Muted" : "Not muted");
         n = fx_rows(c, n);
+        n = vkey_rows(c, n, sl);
     } else if (re_project_length(A.proj) > 0) { /* (nothing selected: the project's) */
         int l = re_project_loudness(A.proj);
         n = add(c, n, K_HEADING, 0, "The whole film", 0, 0, 0, NULL);
@@ -636,7 +708,8 @@ static int set(int id, int value)
         done = re_project_set_colour(A.proj, A.sel, &col);
         break;
     case C_VOLUME:
-        done = re_project_volume(A.proj, A.sel, value);
+        if ((done = vkey_volume(value)) < 0)
+            done = re_project_volume(A.proj, A.sel, value);
         break;
     case C_MUTE:
         done = !re_project_item(A.proj, A.sel, &it) && re_project_mute(A.proj, A.sel, !it.muted);
@@ -648,13 +721,15 @@ static int set(int id, int value)
         done = overlay_set(-1, -1, value);
         break;
     case O_VOLUME:
-        done = re_project_overlay_volume(A.proj, A.ov_sel, value);
+        if ((done = vkey_volume(value)) < 0)
+            done = re_project_overlay_volume(A.proj, A.ov_sel, value);
         break;
     case O_MUTE:
         done = !re_project_overlay(A.proj, A.ov_sel, &o) && re_project_overlay_mute(A.proj, A.ov_sel, !o.muted);
         break;
     case A_VOLUME:
-        done = re_project_audio_volume(A.proj, A.au_track, A.au_sel, value);
+        if ((done = vkey_volume(value)) < 0)
+            done = re_project_audio_volume(A.proj, A.au_track, A.au_sel, value);
         break;
     case O_TOL: {
         re_key k;
@@ -1040,6 +1115,52 @@ void in_click(int *b)
         }
         break;
     }
+    case V_KEYS: { /* on: one at its start and one at the playhead, at the level now; off: cleared */
+        int kind, track, i, start, length;
+        re_vkey k[1];
+        if (sound_of(&kind, &track, &i, &start, &length))
+            break;
+        int on = re_project_vkeys(A.proj, kind, track, i, k, 1) > 0, done = 0, f = vkey_frame(start, length);
+        if (on) {
+            done = re_project_vkeys_clear(A.proj, kind, track, i);
+        } else {
+            int db = re_project_vkey_level(A.proj, kind, track, i, f);
+            re_project_begin(A.proj);
+            done = re_project_vkey_set(A.proj, kind, track, i, 0, db);
+            if (f > 0)
+                re_project_vkey_set(A.proj, kind, track, i, f, db);
+            re_project_end(A.proj);
+        }
+        app_log("inspector: volume keys %s", on ? "off" : "on");
+        if (done)
+            app_edited();
+        break;
+    }
+    case V_KEYNEXT: {
+        int kind, track, i, start, length;
+        re_vkey k[RE_VKEYS];
+        if (sound_of(&kind, &track, &i, &start, &length))
+            break;
+        int n = re_project_vkeys(A.proj, kind, track, i, k, RE_VKEYS), f = vkey_frame(start, length);
+        int to = n ? k[0].frame : 0;
+        for (int j = 0; j < n; j++)
+            if (k[j].frame > f) {
+                to = k[j].frame;
+                break;
+            }
+        app_seek(start + to);
+        redraw_all();
+        break;
+    }
+    case V_KEYDEL: {
+        int kind, track, i, start, length;
+        if (!sound_of(&kind, &track, &i, &start, &length)
+            && re_project_vkey_remove(A.proj, kind, track, i, vkey_frame(start, length))) {
+            app_log("inspector: volume key at %d deleted", vkey_frame(start, length));
+            app_edited();
+        }
+        break;
+    }
     case F_NORMAL:
         normalise();
         break;
@@ -1120,5 +1241,12 @@ int re_test_inspector_controls(void)
 {
     control c[MAX_CONTROLS];
     return controls(c);
+}
+
+int re_test_inspector_value(int row) /* (a row's value: a slider's) */
+{
+    control c[MAX_CONTROLS];
+    int n = controls(c);
+    return row >= 0 && row < n ? c[row].value : -999;
 }
 #endif
