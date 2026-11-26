@@ -56,6 +56,8 @@
 #define EFFECT_DARK   0x783C5800u /* (88, 60, 120) */
 #define MARKED_COLOUR 0xF8D8B000u /* (176, 216, 248): the ruler between the I/O marks */
 #define MARK_COLOUR   0xB0601800u /* (24, 96, 176): the marks' lines */
+#define MARKER_COLOUR 0x00A0F000u /* (240, 160, 0): markers (marks.c), on the ruler with their names */
+#define MARKER_NAME_W 240         /* a marker's name, at most (OS units) */
 #define OVERLAY_COLOUR 0x80A03000u /* (48, 160, 128): V2's pictures */
 #define SOUND_COLOUR 0x50B05000u /* (80, 176, 80): a clip's sound fades, wedges along its bottom */
 #define MUTED_COLOUR 0x2828B000u /* (176, 40, 40): a muted clip's bottom edge */
@@ -796,6 +798,22 @@ static void draw(int *b)
             mark_label(tc, sizeof(tc), f, fps);
             text(tc, x + 6, ruler_y0 + 20, 0x00000000, 0xDDDDDD00);
         }
+    }
+    /* markers: a flag at the top of the ruler with the name beside it, over the ruler's labels */
+    for (int i = 0; A.proj && i < re_project_markers(A.proj); i++) {
+        re_marker mk;
+        if (re_project_marker(A.proj, i, &mk) || mk.frame > f1 + MARKER_NAME_W / (T.scale > 0 ? T.scale : 1))
+            continue;
+        int x = ox + x_of(mk.frame);
+        if (x + MARKER_NAME_W < cx0)
+            continue;
+        colour(MARKER_COLOUR);
+        rect(x, ruler_y0, x + 3, oy);
+        triangle(x, oy, x + 20, oy - 10, x, oy - 20);
+        char nm[64];
+        fit_text(nm, sizeof(nm), mk.text, MARKER_NAME_W - 24);
+        rect(x + 22, oy - 22, x + 22 + text_width(nm) + 8, oy - 2);
+        text(nm, x + 26, oy - 20, 0x00000000, MARKER_COLOUR);
     }
     /* render previews (renders.c): under the ruler, each costly stretch red
        (to render), green (rendered) or amber (being rendered, as far as it's made) */
@@ -1542,15 +1560,16 @@ void tl_scroll(int *b)
         scroll_to(T.scroll_x + step);
 }
 
-/* A frame snapped to a cut (or the start or end) within SNAP OS units,
-   when snapping is on */
+/* A frame snapped to a cut (or the start or end) or a marker within SNAP
+   OS units, when snapping is on */
 static int snapped(int f)
 {
     if (!A.snap || !A.proj)
         return f;
     int best = f, bd = SNAP + 1;
-    int c[2] = {re_project_cut(A.proj, f + 1, -1), re_project_cut(A.proj, f - 1, 1)};
-    for (int k = 0; k < 2; k++) {
+    int c[4] = {re_project_cut(A.proj, f + 1, -1), re_project_cut(A.proj, f - 1, 1),
+                re_project_marker_next(A.proj, f + 1, -1), re_project_marker_next(A.proj, f - 1, 1)}; /* (cuts, markers) */
+    for (int k = 0; k < 4; k++) {
         if (c[k] < 0)
             continue;
         int d = (int) ((c[k] > f ? c[k] - f : f - c[k]) * T.scale);
@@ -1570,9 +1589,8 @@ const char *tl_help(int screen_y)
     r.r[1] = (intptr_t) st;
     int wy = ro_swi(Wimp_GetWindowState, &r) ? 0 : screen_y - (st[4] - st[6]);
     if (wy > -RULER_H)
-        return "The ruler: click or drag to move the playhead; I and O mark a stretch (Return plays it).|M"
-               "The bar under it is red where playing may not keep up: Ctrl-R (Play > Render previews) renders "
-               "that, amber, then green.";
+        return "The ruler: click or drag to move the playhead; I and O mark a stretch; M adds a marker, [ and ] go to "
+               "one.|MThe bar under it is red where playing may not keep up: Ctrl-R renders that, amber, then green.";
     if (titles_row() && wy > V3_BOTTOM - 4)
         return "These are the titles (T makes one), over V2: a title can go over a logo or a picture in the picture."
                "|MDrag one to move it, its ends to trim it; Menu over it to edit it, place it or fade it.";

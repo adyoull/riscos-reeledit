@@ -177,6 +177,10 @@ void mk_play(void);       /* Return: from in to out */
 void mk_clear(void);
 void mk_take(int ripple); /* ' Extract (ripple), ; Lift (a gap) */
 void mk_edited(void);     /* after an edit: kept within the project */
+void mk_marker(void);     /* M: a marker at the playhead, or the one there taken away */
+void mk_marker_go(int dir); /* [ (-1), ] (1): to the marker before or after the playhead */
+int mk_marker_here(void); /* the marker at the playhead: its index, or -1 */
+void mk_marker_rename(const char *text); /* Play > Marker's name */
 
 /* ---- overlays.c: pictures over the video ---- */
 #define FILETYPE_SPRITE 0xFF9

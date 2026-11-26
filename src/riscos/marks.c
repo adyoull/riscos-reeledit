@@ -13,9 +13,19 @@
  * The Timeline draws the stretch on its ruler (timeline.c). With a source
  * clip in the Viewer, I and O mark the source instead (viewer.c).
  *
+ * Markers (markers.c), named places in the project, saved with it:
+ *   M                    a marker at the playhead ("Marker 3"), or the one
+ *                        there taken away
+ *   [ and ]              the playhead to the marker before or after it
+ *   Play > Marker's name the one at the playhead renamed (a writable item)
+ * The Timeline draws them on its ruler, with their names, and snaps to
+ * them.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "app.h"
+
+#include <stdio.h>
 
 static void changed(void)
 {
@@ -102,4 +112,50 @@ void mk_edited(void)
         A.mark_in = -1;
     if (A.mark_out >= n)
         A.mark_out = n > 0 ? n - 1 : -1;
+}
+
+/* ---- markers ---------------------------------------------------------------------------------- */
+
+int mk_marker_here(void)
+{
+    return A.proj ? re_project_marker_at(A.proj, app_position()) : -1;
+}
+
+void mk_marker(void)
+{
+    if (!A.proj || re_project_length(A.proj) <= 0 || app_source_mode())
+        return;
+    int f = app_position(), i = re_project_marker_at(A.proj, f);
+    if (i >= 0) {
+        re_project_marker_remove(A.proj, i);
+        app_log("marker at %d removed", f);
+    } else {
+        char name[32];
+        int n = re_project_markers(A.proj) + 1;
+        snprintf(name, sizeof(name), "Marker %d", n);
+        if (re_project_marker_add(A.proj, f, name) < 0) {
+            app_report("No more markers can be added (there are 200).");
+            return;
+        }
+        app_log("marker \"%s\" at %d", name, f);
+    }
+    app_edited();
+}
+
+void mk_marker_go(int dir)
+{
+    if (!A.proj || app_source_mode())
+        return;
+    int f = re_project_marker_next(A.proj, app_position(), dir);
+    if (f >= 0)
+        app_seek(f);
+}
+
+void mk_marker_rename(const char *text)
+{
+    int i = mk_marker_here();
+    if (i < 0 || re_project_marker_rename(A.proj, i, text) < 0)
+        return;
+    app_log("marker %d renamed \"%s\"", i, text);
+    app_edited();
 }

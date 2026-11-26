@@ -513,4 +513,24 @@ int re_project_save(re_project *p, const char *file);
 /* The same, a copy (to export from): modified as it was */
 int re_project_save_copy(re_project *p, const char *file);
 
+/* ---- markers (markers.c): named places on the timeline, saved with the
+   project and undone with it; a marker marks a frame of the project, not a
+   clip (edits don't move it); at most one a frame, kept in frame order ---- */
+#define RE_MARKERS_MAX 200
+typedef struct
+{
+    int frame;
+    char text[64];
+} re_marker;
+int re_project_markers(re_project *p);                          /* how many */
+int re_project_marker(re_project *p, int i, re_marker *m);     /* the i'th (by frame): 0, or -1 */
+int re_project_marker_at(re_project *p, int frame);             /* the one on that frame: its index, or -1 */
+/* One added at a frame (one there already: renamed): its index, or -1 (an
+   empty project, or RE_MARKERS_MAX of them) */
+int re_project_marker_add(re_project *p, int frame, const char *text);
+int re_project_marker_rename(re_project *p, int i, const char *text); /* 0, or -1 (none, or the same name) */
+int re_project_marker_remove(re_project *p, int i);            /* 0, or -1 */
+/* The frame of the nearest marker after frame (dir 1) or before it (-1), or -1 */
+int re_project_marker_next(re_project *p, int frame, int dir);
+
 #endif

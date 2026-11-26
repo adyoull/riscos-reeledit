@@ -2329,6 +2329,62 @@ static void sound_exports(const char *proj)
     remove("sound-test.mp3");
 }
 
+/* ---- markers: added in any order, kept by frame; one a frame (added again:
+   renamed); renamed, removed; the next and the one before; none in an
+   empty project; undone and redone; saved and opened again ---- */
+static void markers(const char *a, const char *b, const char *out)
+{
+    re_project *p = re_project_new();
+    re_marker m;
+    CHECK(re_project_marker_add(p, 5, "x") < 0 && re_project_markers(p) == 0, "markers: one in an empty project");
+    re_project_add(p, a, -1);
+    re_project_add(p, b, -1);
+    CHECK(re_project_marker_add(p, 100, "Two") == 0 && re_project_marker_add(p, 20, "One") == 0
+              && re_project_marker_add(p, 140, "Three") == 2 && re_project_markers(p) == 3,
+          "markers: added: %d", re_project_markers(p));
+    CHECK(!re_project_marker(p, 0, &m) && m.frame == 20 && !strcmp(m.text, "One") && !re_project_marker(p, 2, &m)
+              && m.frame == 140 && re_project_marker(p, 3, &m) < 0,
+          "markers: not in frame order");
+    CHECK(re_project_marker_add(p, 100, "Middle") == 1 && re_project_markers(p) == 3 && !re_project_marker(p, 1, &m)
+              && !strcmp(m.text, "Middle"),
+          "markers: added on a marker: %d, \"%s\"", re_project_markers(p), m.text);
+    CHECK(re_project_marker_at(p, 140) == 2 && re_project_marker_at(p, 141) < 0, "markers: at");
+    CHECK(re_project_marker_next(p, 20, 1) == 100 && re_project_marker_next(p, 99, 1) == 100
+              && re_project_marker_next(p, 140, 1) < 0 && re_project_marker_next(p, 100, -1) == 20
+              && re_project_marker_next(p, 20, -1) < 0 && re_project_marker_next(p, 0, 1) == 20,
+          "markers: next and before");
+    CHECK(re_project_marker_rename(p, 0, "Start") == 0 && re_project_marker_rename(p, 0, "Start") < 0
+              && re_project_marker_rename(p, 7, "x") < 0,
+          "markers: renamed");
+    CHECK(re_project_marker_remove(p, 1) == 0 && re_project_markers(p) == 2 && !re_project_marker(p, 1, &m)
+              && m.frame == 140 && re_project_marker_remove(p, 2) < 0,
+          "markers: removed: %d", re_project_markers(p));
+    CHECK(re_project_undo(p) && re_project_markers(p) == 3 && re_project_undo(p) && !re_project_marker(p, 0, &m)
+              && !strcmp(m.text, "One") && re_project_redo(p) && !re_project_marker(p, 0, &m) && !strcmp(m.text, "Start"),
+          "markers: undo and redo: %d, \"%s\"", re_project_markers(p), m.text);
+    re_project_redo(p);
+    { /* (Shotcut's, in any order: read by frame) */
+        re_project *q = re_project_new();
+        re_project_add(q, a, -1);
+        mlt_properties qp = MLT_PRODUCER_PROPERTIES(re_project_producer(q));
+        mlt_properties_set(qp, "shotcut:markers.0.start", "60");
+        mlt_properties_set(qp, "shotcut:markers.0.text", "Late");
+        mlt_properties_set(qp, "shotcut:markers.1.start", "10");
+        mlt_properties_set(qp, "shotcut:markers.1.text", "Early");
+        CHECK(re_project_markers(q) == 2 && !re_project_marker(q, 0, &m) && m.frame == 10 && !strcmp(m.text, "Early")
+                  && re_project_marker_next(q, 0, 1) == 10,
+              "markers: Shotcut's out of order: \"%s\" first", m.text);
+        re_project_close(q);
+    }
+    CHECK(re_project_save(p, out) == 0, "markers: not saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_markers(p) == 2 && !re_project_marker(p, 0, &m) && m.frame == 20 && !strcmp(m.text, "Start")
+              && !re_project_marker(p, 1, &m) && m.frame == 140 && !strcmp(m.text, "Three"),
+          "markers: saved and opened: %d", p ? re_project_markers(p) : -1);
+    re_project_close(p);
+}
+
 /* ---- File > Save frame: the frame under the playhead at the project's
    size (or one asked for), as RGBA; a colour clip's colour, a clip's; the
    engine plays on from where it was after it; written as a sprite and read
@@ -3809,6 +3865,7 @@ int main(int argc, char **argv)
     export(a, argv[9], out, "export-test.mp4");
     sound_exports(out);
     frame_grab(a, b);
+    markers(a, b, out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

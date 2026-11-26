@@ -1337,12 +1337,24 @@ static MENU(E_N) m_edit = {"Edit", 7, 2, 7, 0, 520, 44, 0,
                           {2, -1, IT("Countdown at the playhead")},
                           {0x80, -1, IT("Normalise all the sound")}}};
 static char play_item[24] = "Play           Space";
-static MENU(9) m_play = {"Play", 7, 2, 7, 0, 420, 44, 0,
+static char marker_item[32] = "Add a marker       M";
+static char marker_name[64]; /* (Marker's name: the writable item) */
+#ifdef RE_TEST
+char *re_test_marker_name(void) { return marker_name; }
+#endif
+static MENU(1) m_marker_name = {"Marker's name", 7, 2, 7, 0, 400, 44, 0,
+                                {{0x80 | 4, -1, ITEM_FLAGS, marker_name, "", sizeof(marker_name)}}};
+/* (the Play menu's items: P_) */
+enum { P_PLAY, P_START, P_END, P_IN, P_OUT, P_IN_OUT, P_CLEAR, P_RENDER, P_STOP, P_MARKER, P_PREV, P_NEXT, P_NAME, P_N };
+static MENU(P_N) m_play = {"Play", 7, 2, 7, 0, 420, 44, 0,
                          {{0, -1, ITEM_FLAGS, play_item, (const char *) -1, sizeof(play_item)},
                           {0, -1, IT("To the start   Home")}, {2, -1, IT("To the end     Copy")},
                           {0, -1, IT("Mark in            I")}, {0, -1, IT("Mark out           O")},
                           {0, -1, IT("Play in to out Return")}, {2, -1, IT("Clear the marks")},
-                          {0, -1, IT("Render previews  ^R")}, {0x80, -1, IT("Stop rendering")}}};
+                          {0, -1, IT("Render previews  ^R")}, {2, -1, IT("Stop rendering")},
+                          {0, -1, ITEM_FLAGS, marker_item, (const char *) -1, sizeof(marker_item)},
+                          {0, -1, IT("Previous marker    [")}, {0, -1, IT("Next marker        ]")},
+                          {0x80, 0, IT("Marker's name")}}};
 static MENU(3) m_viewer_size = {"Viewer size", 7, 2, 7, 0, 200, 44, 0,
                                 {{0, -1, IT("Small")}, {0, -1, IT("Medium")}, {0x80, -1, IT("Large")}}};
 static MENU(9) m_view = {"View", 7, 2, 7, 0, 520, 44, 0,
@@ -1430,6 +1442,19 @@ void app_menu(int x, int y)
     menu_shade(&m_play.item[6].iflags, !marked);
     menu_shade(&m_play.item[7].iflags, !has || rr_running());
     menu_shade(&m_play.item[8].iflags, !rr_running());
+    { /* markers: the one at the playhead (its name, to change), the ones either side */
+        int here = mk_marker_here(), pos = app_position();
+        re_marker mk;
+        snprintf(marker_item, sizeof(marker_item), "%s", here >= 0 ? "Remove this marker M" : "Add a marker       M");
+        marker_name[0] = 0;
+        if (here >= 0 && !re_project_marker(A.proj, here, &mk))
+            snprintf(marker_name, sizeof(marker_name), "%s", mk.text);
+        m_play.item[P_NAME].sub = (intptr_t) &m_marker_name;
+        menu_shade(&m_play.item[P_MARKER].iflags, !has || V.source);
+        menu_shade(&m_play.item[P_PREV].iflags, !has || re_project_marker_next(A.proj, pos, -1) < 0);
+        menu_shade(&m_play.item[P_NEXT].iflags, !has || re_project_marker_next(A.proj, pos, 1) < 0);
+        menu_shade(&m_play.item[P_NAME].iflags, here < 0);
+    }
     m_view.item[4].flags = (m_view.item[4].flags & ~1) | (A.snap ? 1 : 0);
     menu_tick(&m_view.item[7].flags, px_on());
     menu_tick(&m_view.item[8].flags, in_is_open());
@@ -1594,6 +1619,10 @@ static void menu_select(int *b)
         else if (b[1] == 6) mk_clear();
         else if (b[1] == 7) rr_start();
         else if (b[1] == 8) rr_stop();
+        else if (b[1] == P_MARKER) mk_marker();
+        else if (b[1] == P_PREV) mk_marker_go(-1);
+        else if (b[1] == P_NEXT) mk_marker_go(1);
+        else if (b[1] == P_NAME && b[2] == 0) mk_marker_rename(marker_name);
         break;
     case 3: /* View */
         if (b[1] >= 0 && b[1] <= 2)
@@ -1691,6 +1720,9 @@ int app_key(int k)
     case ';': mk_take(0); return 1;                /* Lift */
     case 'w': case 'W': trim(1); return 1;
     case 'n': case 'N': snap_toggle(); return 1;
+    case 'm': case 'M': mk_marker(); return 1;
+    case '[': mk_marker_go(-1); return 1;
+    case ']': mk_marker_go(1); return 1;
     case 't': case 'T': ti_open(-1); return 1;
     case 'f': case 'F': freeze(); return 1;
     case 5: ex_open(); return 1;                  /* Ctrl-E: Export... */

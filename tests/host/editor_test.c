@@ -91,6 +91,7 @@ char *re_test_savebox_name(void);
 char *re_test_title_line(int n);
 char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
+char *re_test_marker_name(void);
 int re_test_clips_selected(void);
 int re_test_audio_selected(int *track);
 static int au_track_sel(void) { int t; re_test_audio_selected(&t); return t; }
@@ -407,6 +408,8 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             colours_seen |= 2;
         if ((unsigned) r->r[0] == 0x40B04000u) /* (a rendered stretch: RENDERED_COLOUR) */
             colours_seen |= 4;
+        if ((unsigned) r->r[0] == 0x00A0F000u) /* (a marker: MARKER_COLOUR) */
+            colours_seen |= 8;
         break;
     case 0x55FC0: r->r[0] = 5; ssb_playing = 0; ssb_added = ssb_played = 0; break;
     case 0x55FC1: ssb_closes++; ssb_playing = 0; break;
@@ -1244,7 +1247,7 @@ static int script(int *b, int mask)
         next(86);
         return 17;
     case 86:
-        CHECK(strstr(help_text, "The ruler") && strstr(help_text, "Render previews"), "help on the Timeline's ruler: \"%s\"", help_text);
+        CHECK(strstr(help_text, "The ruler") && strstr(help_text, "Ctrl-R renders") && strstr(help_text, "M adds a marker"), "help on the Timeline's ruler: \"%s\"", help_text);
         mark = W[1].extent_w;
         ctrl_key = 1;
         ptr[0] = W[1].box[0] + 100; ptr[1] = W[1].box[3] - 60; ptr[2] = 0; ptr[3] = TL; ptr[4] = -1;
@@ -3826,9 +3829,103 @@ static int script(int *b, int mask)
               "the frame saved as a sprite: &%X, %d sprites, %dx%d", other_type, n, w, h);
         free(px);
         remove(frame_path);
-        next(270);
+        next(5050);
         return key_to(b, TL, 0x18D);
     }
+    /* ---- markers: M at the playhead ("Marker 1"); another a second on; [ and ] go to them; Play >
+       Marker's name renames the one there; drawn on the ruler with its name; F8 undoes the name; M on one
+       takes it away ---- */
+    case 5050:
+        if (nulls)
+            return 0;
+        mark = re_test_position();
+        next(5051);
+        return key_to(b, TL, 'm');
+    case 5051: {
+        re_marker mk = {0};
+        CHECK(re_project_markers(re_test_project()) == 1 && !re_project_marker(re_test_project(), 0, &mk)
+                  && mk.frame == mark && !strcmp(mk.text, "Marker 1") && strstr(re_test_title(), " *"),
+              "M: %d markers, \"%s\" at %d (the playhead %d), title \"%s\"", re_project_markers(re_test_project()),
+              mk.text, mk.frame, mark, re_test_title());
+        next(5052);
+        return key_to(b, TL, 0x19D); /* Shift-Right: a second on */
+    }
+    case 5052:
+        if (nulls)
+            return 0;
+        mark2_reports = re_test_position();
+        next(5053);
+        return key_to(b, TL, 'M');
+    case 5053:
+        CHECK(re_project_markers(re_test_project()) == 2, "M again: %d markers", re_project_markers(re_test_project()));
+        next(5054);
+        return key_to(b, TL, '[');
+    case 5054:
+        if (nulls)
+            return 0;
+        CHECK(re_test_position() == mark, "[: at %d, not the first marker's %d", re_test_position(), mark);
+        next(5055);
+        return key_to(b, TL, ']');
+    case 5055:
+        if (nulls)
+            return 0;
+        CHECK(re_test_position() == mark2_reports, "]: at %d, not the second marker's %d", re_test_position(),
+              mark2_reports);
+        next(5063);
+        return click_tl(b, mark2_reports - 1, 1, 0x400); /* (the ruler a frame before it: snapped to it) */
+    case 5063:
+        if (nulls)
+            return 0;
+        CHECK(re_test_position() == mark2_reports, "snapping: the ruler a frame from a marker gave %d, not its %d",
+              re_test_position(), mark2_reports);
+        next(5056);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    case 5056:
+        CHECK(!strcmp(re_test_marker_name(), "Marker 2"), "Play > Marker's name shows \"%s\"", re_test_marker_name());
+        snprintf(re_test_marker_name(), 64, "Opening");
+        next(5057);
+        b[0] = 2; b[1] = 12; b[2] = 0; b[3] = -1; /* (typed, Return) */
+        return 9;
+    case 5057: {
+        re_marker mk = {0};
+        re_project_marker(re_test_project(), 1, &mk);
+        CHECK(!strcmp(mk.text, "Opening"), "Marker's name: \"%s\"", mk.text);
+        all_text[0] = 0;
+        colours_seen = 0;
+        next(5058);
+        b[0] = TL;
+        return 1;
+    }
+    case 5058: {
+        CHECK((colours_seen & 8) && strstr(all_text, "Opening"), "the markers not drawn on the ruler (\"%.200s\")",
+              all_text);
+        shot("37-markers");
+        next(5059);
+        return key_to(b, TL, 0x188); /* F8 */
+    }
+    case 5059: {
+        if (nulls)
+            return 0;
+        re_marker mk = {0};
+        re_project_marker(re_test_project(), 1, &mk);
+        CHECK(!strcmp(mk.text, "Marker 2"), "F8: the marker's name \"%s\" (not undone)", mk.text);
+        next(5060);
+        return key_to(b, TL, 'm');
+    }
+    case 5060:
+        CHECK(re_project_markers(re_test_project()) == 1, "M on a marker: %d left", re_project_markers(re_test_project()));
+        next(5061);
+        return key_to(b, TL, '[');
+    case 5061:
+        if (nulls)
+            return 0;
+        next(5062);
+        return key_to(b, TL, 'm');
+    case 5062:
+        CHECK(re_project_markers(re_test_project()) == 0, "M on the first: %d left", re_project_markers(re_test_project()));
+        next(270);
+        return key_to(b, TL, 0x18D);
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
         if (nulls)
             return 0;
