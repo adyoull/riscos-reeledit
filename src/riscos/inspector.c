@@ -82,7 +82,7 @@ static int loud_index(int lufs)
 }
 
 static const char *const PLACE_NAMES[RE_PLACES] = {"Full frame", "Centre", "Top left", "Top right", "Bottom left",
-                                                   "Bottom right", "Lower third"};
+                                                   "Bottom right", "Lower third", "Where dragged"};
 
 int in_window(void)
 {
@@ -766,6 +766,8 @@ static void open_menu(int which, int x, int y)
         it->flags = (i == n - 1 ? 0x80 : 0) | (i == ticked ? 1 : 0);
         it->sub = -1;
         it->iflags = ITEM_FLAGS;
+        if (which == O_PLACE && i == RE_PLACE_FREE && ticked != RE_PLACE_FREE)
+            menu_shade(&it->iflags, 1); /* (dragged in the Viewer: chosen so) */
         it->text = name;
         it->valid = (const char *) -1;
         it->len = (int) strlen(name) + 1;
@@ -792,7 +794,7 @@ void in_menu_select(int *b)
         re_colour_look(k, &col);
         done = re_project_set_colour(A.proj, A.sel, &col);
         app_log("inspector: look %s", re_colour_looks[k]);
-    } else if (I.menu == O_PLACE && k < RE_PLACES) {
+    } else if (I.menu == O_PLACE && k < RE_PLACE_FREE) {
         done = overlay_set(k, -1, -1);
         app_log("inspector: place %s", PLACE_NAMES[k]);
     } else if (I.menu == M_MOTION && k < RE_MOTIONS) {

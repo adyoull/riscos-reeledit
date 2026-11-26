@@ -2234,6 +2234,67 @@ static void export(const char *a, const char *snd, const char *proj, const char 
           re_export_bitrate(640, 360, 25, RE_EXPORT_SMALL), re_export_bitrate(160, 90, 25, RE_EXPORT_HIGH));
 }
 
+/* ---- overlays dragged in the Viewer: put "where dragged" (RE_PLACE_FREE,
+   its top left and size); shown there; kept in the frame; a title's size
+   its own; with keyframes, moving between two dragged places; saved and
+   opened again ---- */
+static void dragged_overlays(const char *a, const char *full, const char *out)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);
+    int i = re_project_overlay_add(p, full, 0, 25);
+    re_overlay o;
+    double b[4];
+    CHECK(i == 0 && re_project_overlay_move(p, i, 100, 200, 30) == 1 && !re_project_overlay(p, i, &o)
+              && o.place == RE_PLACE_FREE && o.x == 100 && o.y == 200 && o.size == 30,
+          "dragged: moved: place %d at %d,%d size %d", o.place, o.x, o.y, o.size);
+    CHECK(!re_project_overlay_box(p, i, 5, b) && fabs(b[0] - 10) < 0.01 && fabs(b[1] - 20) < 0.01
+              && fabs(b[2] - 30) < 0.01 && fabs(b[3] - 30) < 0.01,
+          "dragged: its box %g,%g %gx%g", b[0], b[1], b[2], b[3]);
+    CHECK(re_project_overlay_move(p, i, 100, 200, 30) == 0, "dragged: moved where it is: a change");
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int in = luma_xy(e, 5, 32 + 48, 36 + 27), outside = luma_xy(e, 5, 250, 150);
+    CHECK(in > 200 && outside < 120, "dragged: shown there: inside %d, outside %d", in, outside);
+    CHECK(re_project_overlay_move(p, i, 2000, -50, -1) == 1 && !re_project_overlay(p, i, &o) && o.x == 700 && o.y == 0,
+          "dragged: kept in the frame: %d,%d", o.x, o.y);
+    re_engine_refresh(e);
+    CHECK(luma_xy(e, 5, 300, 20) > 200 && luma_xy(e, 5, 20, 20) < 120, "dragged: shown at the right: %d %d",
+          luma_xy(e, 5, 300, 20), luma_xy(e, 5, 20, 20));
+    /* keyframes: from one dragged place to another */
+    re_okey k0 = {0, RE_PLACE_FREE, 20, 100, 0, 0}, k1 = {20, RE_PLACE_FREE, 20, 100, 800, 800}, v;
+    CHECK(re_project_overlay_key_set(p, i, &k0) && re_project_overlay_key_set(p, i, &k1)
+              && !re_project_overlay_at_frame(p, i, 10, &v) && v.place == RE_PLACE_FREE && v.x == 400 && v.y == 400
+              && !re_project_overlay_box(p, i, 10, b) && fabs(b[0] - 40) < 0.01 && fabs(b[1] - 40) < 0.01,
+          "dragged: keyframes: at 10 %d,%d (box %g,%g)", v.x, v.y, b[0], b[1]);
+    re_engine_refresh(e);
+    CHECK(luma_xy(e, 10, 160, 90) > 200 && luma_xy(e, 0, 160, 90) < 120 && luma_xy(e, 0, 32, 18) > 200,
+          "dragged: keyframes shown: %d %d %d", luma_xy(e, 10, 160, 90), luma_xy(e, 0, 160, 90), luma_xy(e, 0, 32, 18));
+    re_engine_close(e);
+    CHECK(re_project_save(p, out) == 0, "dragged: not saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    re_okey ks[4];
+    int n = p ? re_project_overlay_keys(p, 0, ks, 4) : 0;
+    CHECK(n == 2 && ks[1].place == RE_PLACE_FREE && ks[1].x == 800 && ks[1].y == 800,
+          "dragged: saved and opened: %d keys (%d,%d)", n, n > 1 ? ks[1].x : -1, n > 1 ? ks[1].y : -1);
+    CHECK(re_project_overlay_keys_clear(p, 0) && !re_project_overlay(p, 0, &o) && o.place == RE_PLACE_FREE && o.x == 0
+              && o.y == 0,
+          "dragged: keyframes cleared: the first's place kept: %d at %d,%d", o.place, o.x, o.y);
+    /* a title: its size its own */
+    re_title t;
+    re_title_default(&t);
+    snprintf(t.text, sizeof(t.text), "Moved");
+    int ti = re_project_title_add(p, &t, 30, 20);
+    re_overlay to;
+    re_project_overlay(p, ti, &to);
+    int size = to.size;
+    CHECK(ti >= 0 && re_project_overlay_move(p, ti, 50, 50, 90) == 1 && !re_project_overlay(p, ti, &to)
+              && to.place == RE_PLACE_FREE && to.size == size && !re_project_overlay_box(p, ti, 0, b) && fabs(b[0] - 5) < 0.01,
+          "dragged: a title: place %d, size %d (was %d), box x %g", to.place, to.size, size, b[0]);
+    re_project_close(p);
+}
+
 /* ---- the sound alone exported: a WAV (16-bit PCM) and an MP3 (LAME, the
    quality's bit rate), with no video stream, the project's length, every
    frame told, and the sound in it; a format's name and ending ---- */
@@ -3866,6 +3927,7 @@ int main(int argc, char **argv)
     sound_exports(out);
     frame_grab(a, b);
     markers(a, b, out);
+    dragged_overlays(a, argv[10], out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

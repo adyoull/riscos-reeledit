@@ -55,7 +55,7 @@
 #define MARGIN 5 /* (% of the frame: the title-safe edge, for all but full) */
 
 static const char *const PLACES[RE_PLACES] = {"full",        "centre",       "top-left",   "top-right",
-                                              "bottom-left", "bottom-right", "lower-third"};
+                                              "bottom-left", "bottom-right", "lower-third", "free"};
 
 /* ---- V2 and the titles' track ------------------------------------------------------------ */
 
@@ -106,10 +106,12 @@ static int read_keys(mlt_properties cp, re_okey *k, int max)
     const char *s = mlt_properties_get(cp, "shotcut:reeledit_keys");
     int n = 0;
     while (s && *s && n < max) {
-        re_okey v;
-        int used = 0;
+        re_okey v = {0};
+        int used = 0, more = 0;
         if (sscanf(s, "%d:%d:%d:%d%n", &v.frame, &v.place, &v.size, &v.opacity, &used) != 4)
             break;
+        if (sscanf(s + used, ":%d:%d%n", &v.x, &v.y, &more) == 2) /* (a free place's top left) */
+            used += more;
         if (v.place < 0 || v.place >= RE_PLACES)
             v.place = RE_PLACE_FULL;
         if (!n || v.frame > k[n - 1].frame)
@@ -123,12 +125,15 @@ static int read_keys(mlt_properties cp, re_okey *k, int max)
 
 static void write_keys(mlt_properties cp, const re_okey *k, int n)
 {
-    char s[RE_OKEYS * 24];
+    char s[RE_OKEYS * 40];
     int at = 0;
     s[0] = 0;
-    for (int i = 0; i < n; i++)
+    for (int i = 0; i < n; i++) {
         at += snprintf(s + at, sizeof(s) - at, "%s%d:%d:%d:%d", i ? ";" : "", k[i].frame, k[i].place, k[i].size,
                        k[i].opacity);
+        if (k[i].place == RE_PLACE_FREE)
+            at += snprintf(s + at, sizeof(s) - at, ":%d:%d", k[i].x, k[i].y);
+    }
     if (n)
         mlt_properties_set(cp, "shotcut:reeledit_keys", s);
     else
@@ -154,6 +159,8 @@ int re_project_overlay(re_project *p, int i, re_overlay *o)
     o->size = mlt_properties_get(cp, "shotcut:reeledit_size") ? mlt_properties_get_int(cp, "shotcut:reeledit_size") : 100;
     o->opacity = mlt_properties_get(cp, "shotcut:reeledit_opacity") ? mlt_properties_get_int(cp, "shotcut:reeledit_opacity")
                                                                      : 100;
+    o->x = mlt_properties_get_int(cp, "shotcut:reeledit_x");
+    o->y = mlt_properties_get_int(cp, "shotcut:reeledit_y");
     o->fade_in = mlt_properties_get_int(cp, "shotcut:reeledit_fade_in");
     o->fade_out = mlt_properties_get_int(cp, "shotcut:reeledit_fade_out");
     re_okey k[RE_OKEYS];
@@ -288,6 +295,12 @@ static void title_box(re_project *p, mlt_producer cut, const re_overlay *o, doub
     case RE_PLACE_BOTTOM_LEFT: *x = left; *y = bottom; break;
     case RE_PLACE_BOTTOM_RIGHT: *x = right; *y = bottom; break;
     case RE_PLACE_LOWER_THIRD: *x = mid_x; *y = bottom; break;
+    case RE_PLACE_FREE: /* (where it was dragged, kept in the frame) */
+        *x = o->x / 10.0;
+        *y = o->y / 10.0;
+        *x = *x < 0 ? 0 : *x > 100 - *w ? 100 - *w : *x;
+        *y = *y < 0 ? 0 : *y > 100 - *h ? 100 - *h : *y;
+        break;
     default: *x = mid_x; *y = mid_y; break; /* (centre, full) */
     }
 }
@@ -324,6 +337,10 @@ static void box(const re_overlay *o, double *x, double *y, double *w, double *h,
         *y = 100 - MARGIN - s;
         *va = "bottom";
         break;
+    case RE_PLACE_FREE: /* (where it was dragged, kept in the frame) */
+        *x = o->x / 10.0 > 100 - s ? 100 - s : o->x / 10.0;
+        *y = o->y / 10.0 > 100 - s ? 100 - s : o->y / 10.0;
+        break;
     }
     if (*x < 0)
         *x = 0;
@@ -333,20 +350,20 @@ static void box(const re_overlay *o, double *x, double *y, double *w, double *h,
 
 /* A keyframed overlay's box and opacity at a frame (from its start) */
 static void key_value(const re_okey *k, int n, int f, double *at /* x y w h opacity */, int *place,
-                      void (*box_of)(void *ctx, int place, int size, double *xywh), void *ctx)
+                      void (*box_of)(void *ctx, const re_okey *k, double *xywh), void *ctx)
 {
     int j = 0;
     while (j + 1 < n && k[j + 1].frame <= f)
         j++;
     double a[4], b[4];
-    box_of(ctx, k[j].place, k[j].size, a);
+    box_of(ctx, &k[j], a);
     *place = k[j].place;
     if (f <= k[j].frame || j + 1 >= n) { /* (at or before the first, at or after the last) */
         memcpy(at, a, sizeof(a));
         at[4] = k[j].opacity;
         return;
     }
-    box_of(ctx, k[j + 1].place, k[j + 1].size, b);
+    box_of(ctx, &k[j + 1], b);
     double t = (double) (f - k[j].frame) / (k[j + 1].frame - k[j].frame);
     for (int c = 0; c < 4; c++)
         at[c] = a[c] + (b[c] - a[c]) * t;
@@ -360,13 +377,15 @@ struct box_ctx
     const re_overlay *o;
 };
 
-static void box_of(void *ctx, int place, int size, double *xywh)
+static void box_of(void *ctx, const re_okey *k, double *xywh)
 {
     struct box_ctx *c = ctx;
     re_overlay o = *c->o;
     const char *ha, *va;
-    o.place = place;
-    o.size = size;
+    o.place = k->place;
+    o.size = k->size;
+    o.x = k->x;
+    o.y = k->y;
     if (o.title)
         title_box(c->p, c->cut, &o, &xywh[0], &xywh[1], &xywh[2], &xywh[3], &ha, &va);
     else
@@ -672,6 +691,28 @@ int re_project_overlay_set(re_project *p, int i, int place, int size, int opacit
     return done;
 }
 
+int re_project_overlay_move(re_project *p, int i, int x, int y, int size)
+{
+    re_overlay o;
+    if (re_project_overlay(p, i, &o))
+        return 0;
+    int s = size <= 0 ? o.size : size > 100 ? 100 : size; /* (a title: not set, its own) */
+    int most = 1000 - (o.title ? 0 : s * 10); /* (a title's own box kept in by title_box) */
+    x = x < 0 ? 0 : x > most ? most : x;
+    y = y < 0 ? 0 : y > most ? most : y;
+    int done = 0, edit = !p->in_edit;
+    if (edit)
+        re_project_begin(p);
+    done |= set_prop(p, i, "shotcut:reeledit_place", PLACES[RE_PLACE_FREE], 0);
+    done |= set_prop(p, i, "shotcut:reeledit_x", NULL, x);
+    done |= set_prop(p, i, "shotcut:reeledit_y", NULL, y);
+    if (!o.title && s != o.size)
+        done |= set_prop(p, i, "shotcut:reeledit_size", NULL, s);
+    if (edit)
+        re_project_end(p);
+    return done;
+}
+
 /* A video's sound faded at an end, so long (0: none). 1 changed, 0 not. */
 static int sound_fade(re_project *p, int i, int end, int length)
 {
@@ -839,6 +880,8 @@ int re_project_overlay_key_set(re_project *p, int i, const re_okey *want)
     int n = read_keys(MLT_PRODUCER_PROPERTIES(cut), k, RE_OKEYS);
     v.frame = v.frame < 0 ? 0 : v.frame > o.length - 1 ? o.length - 1 : v.frame;
     v.place = v.place < 0 || v.place >= RE_PLACES ? RE_PLACE_FULL : v.place;
+    if (v.place != RE_PLACE_FREE)
+        v.x = v.y = 0;
     v.size = v.size < 1 ? 1 : v.size > 100 ? 100 : v.size;
     v.opacity = v.opacity < 0 ? 0 : v.opacity > 100 ? 100 : v.opacity;
     int j = 0;
@@ -891,6 +934,8 @@ int re_project_overlay_keys_clear(re_project *p, int i)
     mlt_properties_set(cp, "shotcut:reeledit_place", PLACES[k[0].place]);
     mlt_properties_set_int(cp, "shotcut:reeledit_size", k[0].size);
     mlt_properties_set_int(cp, "shotcut:reeledit_opacity", k[0].opacity);
+    mlt_properties_set_int(cp, "shotcut:reeledit_x", k[0].x);
+    mlt_properties_set_int(cp, "shotcut:reeledit_y", k[0].y);
     write_keys(cp, k, 0);
     rp_changed(p);
     return 1;
@@ -909,6 +954,8 @@ int re_project_overlay_at_frame(re_project *p, int i, int frame, re_okey *v)
         v->place = o.place;
         v->size = o.size;
         v->opacity = o.opacity;
+        v->x = o.x;
+        v->y = o.y;
         return 0;
     }
     int j = 0;
@@ -917,10 +964,37 @@ int re_project_overlay_at_frame(re_project *p, int i, int frame, re_okey *v)
     v->place = k[j].place;
     v->size = k[j].size;
     v->opacity = k[j].opacity;
+    v->x = k[j].x;
+    v->y = k[j].y;
     if (frame > k[j].frame && j + 1 < n) {
         double t = (double) (frame - k[j].frame) / (k[j + 1].frame - k[j].frame);
         v->size = (int) (k[j].size + (k[j + 1].size - k[j].size) * t + 0.5);
         v->opacity = (int) (k[j].opacity + (k[j + 1].opacity - k[j].opacity) * t + 0.5);
+        if (k[j].place == RE_PLACE_FREE && k[j + 1].place == RE_PLACE_FREE) {
+            v->x = (int) (k[j].x + (k[j + 1].x - k[j].x) * t + 0.5);
+            v->y = (int) (k[j].y + (k[j + 1].y - k[j].y) * t + 0.5);
+        }
     }
+    return 0;
+}
+
+int re_project_overlay_box(re_project *p, int i, int frame, double *xywh)
+{
+    re_overlay o;
+    mlt_producer cut = cut_of(p, i, &o);
+    re_okey k[RE_OKEYS];
+    if (!cut)
+        return -1;
+    int n = read_keys(MLT_PRODUCER_PROPERTIES(cut), k, RE_OKEYS);
+    struct box_ctx ctx = {p, cut, &o};
+    if (n > 0) { /* (its keyframes', between them as the composite moves) */
+        double v[5];
+        int place;
+        key_value(k, n, frame, v, &place, box_of, &ctx);
+        memcpy(xywh, v, 4 * sizeof(double));
+        return 0;
+    }
+    re_okey own = {0, o.place, o.size, o.opacity, o.x, o.y};
+    box_of(&ctx, &own, xywh);
     return 0;
 }

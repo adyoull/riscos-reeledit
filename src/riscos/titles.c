@@ -38,7 +38,7 @@ static const char *const ALIGN_NAMES[3] = {"Left", "Centred", "Right"};
 /* (a title's places: an overlay's but all the frame, the same as the
    centre for a title; menu item k is place k + 1) */
 static const char *const PLACE_NAMES[RE_PLACES - 1] = {"Centre", "Top left", "Top right", "Bottom left",
-                                                       "Bottom right", "Lower third"};
+                                                       "Bottom right", "Lower third", "Where dragged"};
 
 static struct
 {
@@ -288,7 +288,7 @@ void ti_click(int *b)
     case M_COLOUR: names = COLOUR_NAMES; n = 6; ticked = index_of_colour(T.t.colour); break;
     case M_STYLE: names = STYLE_NAMES; n = RE_TITLE_STYLES; ticked = T.t.style; break;
     case M_ALIGN: names = ALIGN_NAMES; n = 3; ticked = T.t.align; break;
-    case M_PLACE: names = PLACE_NAMES; n = RE_PLACES - 1; ticked = T.place - 1; break;
+    case M_PLACE: names = PLACE_NAMES; n = RE_PLACE_FREE - 1; ticked = T.place - 1; break; /* (not "Where dragged": the Viewer's) */
     }
     static const char *const TITLES[6] = {"Font", "Size", "Colour", "Style", "Lines", "Place"};
     memset(&m, 0, sizeof(m));
@@ -324,7 +324,7 @@ void ti_menu_select(int *b)
     case M_COLOUR: if (k < 6) T.t.colour = COLOURS[k]; break;
     case M_STYLE: if (k < RE_TITLE_STYLES) T.t.style = k; break;
     case M_ALIGN: if (k < 3) T.t.align = k; break;
-    case M_PLACE: if (k < RE_PLACES - 1) T.place = k + 1; break;
+    case M_PLACE: if (k < RE_PLACE_FREE - 1) T.place = k + 1; break;
     }
     show_settings();
 }

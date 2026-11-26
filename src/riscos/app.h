@@ -147,6 +147,14 @@ int tl_scrubbing(void);         /* (any drag on the Timeline) */
 void tl_refresh(void);          /* drawn again (its thumbnails and waveforms made) */
 void tl_title(void);            /* its title again (proxies being made) */
 void tl_scrub_tick(void);
+/* viewdrag.c: overlays and titles dragged in the Viewer's picture */
+int vd_click(int *block);       /* a click or drag in the Viewer's picture: 1 if it was an overlay's */
+int vd_dragging(void);
+void vd_drag_end(int *block);
+void vd_pointer(int over);      /* Pointer_Entering (1) or _Leaving (0) the Viewer */
+int vd_pointer_wanted(void);
+void vd_pointer_tick(void);
+int app_picture_box(ro_box *box); /* the picture's box on the screen (as shown, its shape kept): 1, or 0 (none) */
 void tl_pointer(int over);      /* Pointer_Entering (1) or _Leaving (0) the Timeline */
 int tl_pointer_wanted(void);    /* 1: the pointer's over it (null events now and then, for its shape) */
 void tl_pointer_tick(void);     /* its shape: what a drag from there would do (pointers.c) */
@@ -181,7 +189,7 @@ void mk_clear(void);
 void mk_take(int ripple); /* ' Extract (ripple), ; Lift (a gap) */
 void mk_edited(void);     /* after an edit: kept within the project */
 /* pointers.c: the pointer's shape (over the Timeline: what a drag would do) */
-enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL, PTR_N };
+enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL, PTR_SIZE, PTR_N };
 void ptr_set(int which);
 void mk_marker(void);     /* M: a marker at the playhead, or the one there taken away */
 void mk_marker_go(int dir); /* [ (-1), ] (1): to the marker before or after the playhead */

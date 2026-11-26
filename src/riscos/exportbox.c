@@ -60,6 +60,7 @@ static const char *const SIZE_NAMES[5] = {"The project's", "1080 lines", "720 li
 static const char *const QUALITY_NAMES[3] = {"Small file", "Normal", "High"};
 static const char *const FORMAT_NAMES[RE_EXPORT_FORMATS] = {"MP4 video", "WAV sound", "MP3 sound"};
 static const int FORMAT_TYPES[RE_EXPORT_FORMATS] = {FILETYPE_VIDEO, FILETYPE_WAV, FILETYPE_MP3};
+static const char *const MP3_RATES[3] = {"128 kbit/s", "192 kbit/s", "320 kbit/s"}; /* (MP3's qualities) */
 
 /* The presets: format, size (HEIGHTS' index), quality */
 typedef struct
@@ -154,6 +155,8 @@ static void show(void)
     snprintf(X.shown[M_FORMAT], 24, "%s", FORMAT_NAMES[X.format]);
     if (X.format == RE_EXPORT_WAV)
         snprintf(X.shown[M_QUALITY], 24, "-");
+    else if (X.format == RE_EXPORT_MP3)
+        snprintf(X.shown[M_QUALITY], 24, "%s", MP3_RATES[X.quality]);
     snprintf(X.go, sizeof(X.go), "%s", ex_busy() ? "Stop" : "Export");
     redraw_icons();
     if (X.win) { /* the option's tick, and shaded without VCHIQ (or for sound) */
@@ -243,10 +246,10 @@ static int create(void)
                           0x2 | 0x8 | 0x10 | 0x100 | (6 << 12) | (7 << 24) | (1 << 28),
                           {X.sprite, (const char *) 1, sizeof(X.sprite)}};
     ic[I_NAME] = (icon_t){16, -188, WIDTH - 16, -136, WRITE, {X.name, "Pptr_write;Ktar", sizeof(X.name)}};
-    ic[I_PRESET_L] = (icon_t){16, -252, 116, -200, LABEL, {preset_l, (const char *) -1, sizeof(preset_l)}};
-    ic[I_PRESET] = (icon_t){120, -252, WIDTH - 16, -200, BUTTON, {X.shown[M_PRESET], "R5,3", 24}};
-    ic[I_FORMAT_L] = (icon_t){16, -316, 116, -264, LABEL, {format_l, (const char *) -1, sizeof(format_l)}};
-    ic[I_FORMAT] = (icon_t){120, -316, 370, -264, BUTTON, {X.shown[M_FORMAT], "R5,3", 24}};
+    ic[I_PRESET_L] = (icon_t){16, -252, 136, -200, LABEL, {preset_l, (const char *) -1, sizeof(preset_l)}};
+    ic[I_PRESET] = (icon_t){140, -252, WIDTH - 16, -200, BUTTON, {X.shown[M_PRESET], "R5,3", 24}};
+    ic[I_FORMAT_L] = (icon_t){16, -316, 136, -264, LABEL, {format_l, (const char *) -1, sizeof(format_l)}};
+    ic[I_FORMAT] = (icon_t){140, -316, 400, -264, BUTTON, {X.shown[M_FORMAT], "R5,3", 24}};
     ic[I_SIZE_L] = (icon_t){16, -252 - DOWN, 116, -200 - DOWN, LABEL, {size_l, (const char *) -1, sizeof(size_l)}};
     ic[I_SIZE] = (icon_t){120, -252 - DOWN, 370, -200 - DOWN, BUTTON, {X.shown[M_SIZE], "R5,3", 24}};
     ic[I_QUALITY_L] = (icon_t){390, -252 - DOWN, 500, -200 - DOWN, LABEL, {quality_l, (const char *) -1, sizeof(quality_l)}};
@@ -455,7 +458,6 @@ void ex_click(int *b)
     int n = which == M_SIZE ? 5 : which == M_QUALITY ? 3 : which == M_PRESET ? PRESETS_N : RE_EXPORT_FORMATS;
     int now = which == M_SIZE ? X.size : which == M_QUALITY ? X.quality : which == M_PRESET ? preset_now() : X.format;
     static const char *const TITLES[M_N] = {"Size", "Quality", "Preset", "Format"};
-    static const char *const MP3_RATES[3] = {"128 kbit/s", "192 kbit/s", "320 kbit/s"};
     memset(&m, 0, sizeof(m));
     snprintf(m.title, sizeof(m.title), "%s", TITLES[which]);
     m.tfg = 7, m.tbg = 2, m.wfg = 7, m.wbg = 0;

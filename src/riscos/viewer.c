@@ -235,6 +235,32 @@ static void window_state(int w, int *block)
     ro_swi(Wimp_GetWindowState, &r);
 }
 
+int app_picture_box(ro_box *box)
+{
+    int st[9];
+    if (!V.win || !A.proj || !re_project_producer(A.proj))
+        return 0;
+    window_state(V.win, st);
+    mlt_profile pr = re_project_profile(A.proj);
+    double dar = pr->display_aspect_den ? (double) pr->display_aspect_num / pr->display_aspect_den : 0;
+    if (dar <= 0)
+        dar = pr->height > 0 ? (double) pr->width / pr->height : 16.0 / 9;
+    int ox = st[1] - st[5], oy = st[4] - st[6]; /* (the work area's origin on the screen) */
+    int bw = V.pic.x1 - V.pic.x0, bh = V.pic.y1 - V.pic.y0;
+    if (bw < 2 || bh < 2)
+        return 0;
+    int rw = bw, rh = (int) (bw / dar + 0.5); /* (fitted, its shape kept, in the middle: as display.c does) */
+    if (rh > bh) {
+        rh = bh;
+        rw = (int) (bh * dar + 0.5);
+    }
+    box->x0 = ox + V.pic.x0 + (bw - rw) / 2;
+    box->x1 = box->x0 + rw;
+    box->y1 = oy + V.pic.y1 - (bh - rh) / 2;
+    box->y0 = box->y1 - rh;
+    return 1;
+}
+
 static void force_redraw(int x0, int y0, int x1, int y1)
 {
     _kernel_swi_regs r;
@@ -301,7 +327,7 @@ static int create_window(void)
     w.sofg = 3; w.sibg = 1; w.tfocus = 12;
     w.ext.x0 = 0; w.ext.y0 = -8192; w.ext.x1 = 8192; w.ext.y1 = 0;
     w.tflags = IF_TEXT | IF_BORDER | IF_HCENT | IF_VCENT | IF_FILLED | IF_INDIR | IF_COL(7, 2);
-    w.wbutton = 3 << 12; /* clicks: for the caret */
+    w.wbutton = 10 << 12; /* clicks (the caret, an overlay selected) and drags (an overlay moved: viewdrag.c) */
     w.sprites = 1;
     w.minw = MIN_W; w.minh = 2 * CH + 96;
     w.title.text = V.title;
@@ -1342,7 +1368,7 @@ static char marker_name[64]; /* (Marker's name: the writable item) */
 #ifdef RE_TEST
 char *re_test_marker_name(void) { return marker_name; }
 #endif
-static MENU(1) m_marker_name = {"Marker's name", 7, 2, 7, 0, 400, 44, 0,
+static MENU(1) m_marker_name = {"Marker name", 7, 2, 7, 0, 400, 44, 0,
                                 {{0x80 | 4, -1, ITEM_FLAGS, marker_name, "", sizeof(marker_name)}}};
 /* (the Play menu's items: P_) */
 enum { P_PLAY, P_START, P_END, P_IN, P_OUT, P_IN_OUT, P_CLEAR, P_RENDER, P_STOP, P_MARKER, P_PREV, P_NEXT, P_NAME, P_N };
@@ -1846,6 +1872,8 @@ static void click(int *b)
         return;
     }
     set_caret(V.win);
+    if (i < 0 && !V.source && vd_click(b)) /* (an overlay in the picture: selected, or dragged) */
+        return;
     int pos = A.e ? re_engine_position(A.e) : 0, fps1 = A.proj ? (int) (re_project_fps(A.proj) + 0.5) : 25;
     switch (i) {
     case I_START: app_seek(0); break;
@@ -2105,6 +2133,7 @@ static void iconbar_icon(void)
 #ifdef RE_TEST
 /* for tests/host/viewer_test.c */
 int re_test_position(void) { return A.e ? re_engine_position(A.e) : -1; }
+int re_test_ov_selected(void) { return A.ov_sel; }
 int re_test_mark(int out) { return out ? A.mark_out : A.mark_in; }
 double re_test_speed(void) { return A.e ? re_engine_speed(A.e) : 0; }
 int re_test_open(void) { return A.e != NULL; }
@@ -2190,7 +2219,7 @@ int reeledit_main(int argc, char **argv)
             r.r[2] = (int) (V.poll_cs + V.idle_cs);
             if (ro_swi(Wimp_PollIdle, &r))
                 break;
-        } else if (!busy && tl_pointer_wanted()) { /* (over the Timeline: its shape, ten times a second) */
+        } else if (!busy && (tl_pointer_wanted() || vd_pointer_wanted())) { /* (the pointer's shape, ten times a second) */
             r.r[0] = 0;
             r.r[2] = (int) (ro_now_cs() + 10);
             if (ro_swi(Wimp_PollIdle, &r))
@@ -2220,6 +2249,8 @@ int reeledit_main(int argc, char **argv)
                 pv_tick();
             if (tl_pointer_wanted())
                 tl_pointer_tick();
+            if (vd_pointer_wanted())
+                vd_pointer_tick();
             break;
         case 1: redraw(block); break;
         case 2:
@@ -2243,10 +2274,14 @@ int reeledit_main(int argc, char **argv)
         case 4: case 5: /* Pointer_Leaving_Window, _Entering_ */
             if (block[0] == tl_window())
                 tl_pointer(ev == 5);
+            else if (block[0] == V.win)
+                vd_pointer(ev == 5);
             break;
         case 6: click(block); break;
         case 7:
-            if (tl_scrubbing())
+            if (vd_dragging())
+                vd_drag_end(block);
+            else if (tl_scrubbing())
                 tl_drag_end(block);
             else if (in_dragging())
                 in_drag_end(block);

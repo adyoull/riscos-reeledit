@@ -241,7 +241,7 @@ static const int SIZES[8] = {10, 15, 20, 25, 33, 50, 75, 100}, OPACITIES[4] = {1
 static MENU(RE_PLACES) m_place = {"Place", 7, 2, 7, 0, 260, 44, 0,
                                   {{0, -1, IT("Full frame")}, {0, -1, IT("Centre")}, {0, -1, IT("Top left")},
                                    {0, -1, IT("Top right")}, {0, -1, IT("Bottom left")}, {0, -1, IT("Bottom right")},
-                                   {0x80, -1, IT("Lower third")}}};
+                                   {0, -1, IT("Lower third")}, {0x80, -1, IT("Where dragged")}}};
 static MENU(8) m_size = {"Size", 7, 2, 7, 0, 160, 44, 0,
                          {{0, -1, IT("10%")}, {0, -1, IT("15%")}, {0, -1, IT("20%")}, {0, -1, IT("25%")},
                           {0, -1, IT("33%")}, {0, -1, IT("50%")}, {0, -1, IT("75%")}, {0x80, -1, IT("100%")}}};
@@ -268,6 +268,7 @@ void ov_menu_open(int x, int y, int ov)
     m_overlay.item[O_OPACITY].sub = (intptr_t) &m_opacity;
     for (int i = 0; i < RE_PLACES; i++)
         menu_tick(&m_place.item[i].flags, i == o.place);
+    menu_shade(&m_place.item[RE_PLACE_FREE].iflags, o.place != RE_PLACE_FREE); /* (dragged in the Viewer: chosen so) */
     for (int i = 0; i < 8; i++)
         menu_tick(&m_size.item[i].flags, SIZES[i] == o.size);
     for (int i = 0; i < 4; i++)
@@ -305,7 +306,7 @@ void ov_menu_select(int *b)
         int k = b[1];
         if (k < 0)
             break;
-        int place = b[0] == O_PLACE && k < RE_PLACES ? k : -1;
+        int place = b[0] == O_PLACE && k < RE_PLACE_FREE ? k : -1;
         int size = b[0] == O_SIZE && k < 8 ? SIZES[k] : -1;
         int opacity = b[0] == O_OPACITY && k < 4 ? OPACITIES[k] : -1;
         /* (a box chosen for a full-frame picture: a size to go with it) */

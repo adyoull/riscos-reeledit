@@ -93,7 +93,10 @@ char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
 char *re_test_marker_name(void);
 int re_test_pointer(void);
-enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL }; /* (pointers.c's shapes) */
+enum { PTR_DEFAULT, PTR_TRIM, PTR_MOVE, PTR_ROLL, PTR_SIZE }; /* (pointers.c's shapes) */
+typedef struct { int x0, y0, x1, y1; } pic_box;
+int app_picture_box(pic_box *box);
+int re_test_ov_selected(void);
 int re_test_clips_selected(void);
 int re_test_audio_selected(int *track);
 static int au_track_sel(void) { int t; re_test_audio_selected(&t); return t; }
@@ -156,6 +159,7 @@ static int whole_redraws;
 static int starts, guide_starts, morites, exports_typed, mark2_reports;
 static int other_type, other_types; /* (filetypes set but a project's and a video's) */
 static int pointer_shape = 1, pointers_defined; /* (OS_Byte 106, OS_Word 21) */
+static int last_drag[10]; /* (Wimp_DragBox's block) */
 static char other_type_path[300];
 static char saved_layout[256], saved_title[300];
 static char start_cmd[1500];
@@ -526,7 +530,7 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
     case 0x400CA: r->r[0] = 0; S.cur = -1; break;
     case 0x400CB: window_state((int *) r->r[1]); break;
     case 0x400CF: memcpy((int *) r->r[1], ptr, sizeof(ptr)); break; /* GetPointerInfo */
-    case 0x400D0: drags++; break;                                   /* DragBox */
+    case 0x400D0: drags++; memcpy(last_drag, (int *) r->r[1], sizeof(last_drag)); break; /* DragBox */
     case 0x400D1:                                                   /* ForceRedraw */
         if (r->r[1] != 0x4B534154 && win((int) r->r[0])) {
             win((int) r->r[0])->redraw = 1;
@@ -4041,6 +4045,111 @@ static int script(int *b, int mask)
             return 0;
         if (++mark < 3)
             return key_to(b, TL, '-');
+        next(5090);
+        return key_to(b, TL, 0x18D);
+    /* ---- an overlay dragged in the Viewer: moved to the picture's top left ("Where dragged"), F8; its
+       corner dragged (a rubber box): its size; the pointer over it and its corner; a click selects it ---- */
+    case 5090: {
+        if (nulls)
+            return 0;
+        mark = re_project_overlay_add(re_test_project(), "full.png", re_test_position(), 25);
+        CHECK(mark >= 0 && re_project_overlay_set(re_test_project(), mark, RE_PLACE_CENTRE, 50, -1),
+              "viewer drag: no overlay added (%d)", mark);
+        re_overlay o;
+        re_project_overlay(re_test_project(), mark, &o);
+        next(5091);
+        return click_tl(b, o.start + 5, 1, 0x400); /* (the playhead on it: the ruler) */
+    }
+    case 5091: {
+        if (nulls)
+            return 0;
+        pic_box pr;
+        CHECK(app_picture_box(&pr), "viewer drag: no picture box");
+        mark2_reports = drags;
+        next(5092);
+        b[0] = (pr.x0 + pr.x1) / 2; b[1] = (pr.y0 + pr.y1) / 2; b[2] = 0x40; b[3] = VIEWER; b[4] = -1;
+        return 6; /* a drag on the overlay, in the middle of the picture */
+    }
+    case 5092: {
+        pic_box pr;
+        app_picture_box(&pr);
+        int w = last_drag[4] - last_drag[2], h = last_drag[5] - last_drag[3];
+        CHECK(drags == mark2_reports + 1 && last_drag[1] == 5 && w > (pr.x1 - pr.x0) / 3 && last_drag[6] == pr.x0
+                  && last_drag[9] == pr.y1 && re_test_ov_selected() == mark,
+              "viewer drag: Wimp_DragBox %d (type %d, %dx%d, kept to %d..%d), selected %d", drags - mark2_reports,
+              last_drag[1], w, h, last_drag[6], last_drag[8], re_test_ov_selected());
+        next(5093);
+        memset(b, 0, 16);
+        b[0] = pr.x0; b[1] = pr.y1 - h; b[2] = pr.x0 + w; b[3] = pr.y1; /* (the box's end: the top left) */
+        return 7;
+    }
+    case 5093: {
+        if (nulls)
+            return 0;
+        re_overlay o;
+        re_project_overlay(re_test_project(), mark, &o);
+        CHECK(o.place == RE_PLACE_FREE && o.x <= 2 && o.y <= 2 && o.size == 50,
+              "viewer drag: moved: place %d at %d,%d size %d", o.place, o.x, o.y, o.size);
+        shot("38-overlay-dragged");
+        next(5094);
+        return key_to(b, TL, 0x188); /* F8 */
+    }
+    case 5094: {
+        if (nulls)
+            return 0;
+        re_overlay o;
+        re_project_overlay(re_test_project(), mark, &o);
+        CHECK(o.place == RE_PLACE_CENTRE, "viewer drag: F8: place %d", o.place);
+        pic_box pr;
+        app_picture_box(&pr);
+        int pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
+        next(5095);
+        b[0] = pr.x0 + pw * 3 / 4 - 8; b[1] = pr.y0 + ph / 4 + 8; b[2] = 0x40; b[3] = VIEWER; b[4] = -1;
+        return 6; /* a drag at its bottom right corner */
+    }
+    case 5095: {
+        pic_box pr;
+        app_picture_box(&pr);
+        int pw = pr.x1 - pr.x0, ph = pr.y1 - pr.y0;
+        CHECK(last_drag[1] == 6, "viewer drag: the corner: Wimp_DragBox type %d", last_drag[1]);
+        next(5096);
+        memset(b, 0, 16);
+        b[0] = last_drag[2]; b[1] = last_drag[3]; b[2] = last_drag[2] + pw * 4 / 5; b[3] = last_drag[3] - ph * 4 / 5;
+        return 7;
+    }
+    case 5096: {
+        if (nulls)
+            return 0;
+        re_overlay o;
+        re_project_overlay(re_test_project(), mark, &o);
+        CHECK(o.place == RE_PLACE_FREE && o.size >= 79 && o.size <= 81 && o.x == 200 && o.y == 200, /* (80% from 25%: kept in the frame) */
+              "viewer drag: the corner: place %d, size %d, at %d,%d", o.place, o.size, o.x, o.y);
+        pic_box pr;
+        app_picture_box(&pr);
+        ptr[0] = pr.x0 + 20; ptr[1] = pr.y1 - (pr.y1 - pr.y0) / 2; ptr[2] = 0; ptr[3] = VIEWER; ptr[4] = -1;
+        next(5097);
+        memset(b, 0, 24);
+        b[0] = VIEWER;
+        return 5; /* Pointer_Entering_Window */
+    }
+    case 5097:
+        if (re_test_pointer() != PTR_DEFAULT && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_DEFAULT, "viewer: left of the overlay: shape %d", re_test_pointer());
+        { pic_box pr; app_picture_box(&pr); ptr[0] = (pr.x0 + pr.x1) / 2; }
+        next(5098);
+        return 0;
+    case 5098:
+        if (re_test_pointer() != PTR_MOVE && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_MOVE, "viewer: over the overlay: shape %d", re_test_pointer());
+        next(5099);
+        memset(b, 0, 24);
+        b[0] = VIEWER;
+        return 4;
+    case 5099:
+        CHECK(re_test_pointer() == PTR_DEFAULT, "viewer: left: shape %d", re_test_pointer());
+        re_project_overlay_remove(re_test_project(), mark);
         next(270);
         return key_to(b, TL, 0x18D);
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */

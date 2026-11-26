@@ -305,8 +305,9 @@ int re_normal_level(const unsigned char *peaks, int n, int f0, int f1, int *db);
    kept within the project (edits put each where there's room). Saved
    with the project as MLT's composite transitions, the pictures as qimage
    producers, as Shotcut saves its own (not tried in Shotcut yet). */
+/* (RE_PLACE_FREE: where it was dragged in the Viewer: its box's top left at x, y) */
 enum { RE_PLACE_FULL, RE_PLACE_CENTRE, RE_PLACE_TOP_LEFT, RE_PLACE_TOP_RIGHT, RE_PLACE_BOTTOM_LEFT,
-       RE_PLACE_BOTTOM_RIGHT, RE_PLACE_LOWER_THIRD, RE_PLACES };
+       RE_PLACE_BOTTOM_RIGHT, RE_PLACE_LOWER_THIRD, RE_PLACE_FREE, RE_PLACES };
 typedef struct
 {
     int start, length;     /* in the project, frames */
@@ -325,6 +326,7 @@ typedef struct
     char name[64];         /* the file's leaf name (a picture's without .png or .jpg) */
     int track;             /* 2: on V2; 3: on the titles' track, over V2 (titles made here) */
     int keys;              /* its keyframes (0: none: place, size and opacity as above throughout) */
+    int x, y;              /* RE_PLACE_FREE: its box's top left, tenths of a % of the frame's width and height */
 } re_overlay;
 /* Their number, and each (in order, from 0: V2's, then the titles'
    track's, each by start). 0, or -1. */
@@ -355,6 +357,13 @@ const char *re_project_overlay_file(re_project *p, int i);
 /* Its place (RE_PLACE_), size and opacity (%; each -1: kept). 1 changed,
    0 not. */
 int re_project_overlay_set(re_project *p, int i, int place, int size, int opacity);
+/* Put where it's dragged in the Viewer: RE_PLACE_FREE, its box's top left
+   at x, y (tenths of a % of the frame: 0-1000), size % (-1: kept; a
+   title's is its own). Kept within the frame. 1 changed, 0 not. */
+int re_project_overlay_move(re_project *p, int i, int x, int y, int size);
+/* Its box (x, y, width, height: % of the frame) at a frame from its start,
+   as it's shown there (its keyframes', a title's own size). 0, or -1. */
+int re_project_overlay_box(re_project *p, int i, int frame, double *xywh);
 /* Its fade in (end 0) or out (end 1), frames (0: none). 1 changed, 0 not.
    Between begin and end too. */
 int re_project_overlay_fade(re_project *p, int i, int end, int length);
@@ -379,6 +388,7 @@ int re_project_overlay_remove(re_project *p, int i);
 typedef struct
 {
     int frame, place, size, opacity;
+    int x, y; /* RE_PLACE_FREE's top left (as re_overlay's) */
 } re_okey;
 #define RE_OKEYS 32
 int re_project_overlay_keys(re_project *p, int i, re_okey *k, int max);

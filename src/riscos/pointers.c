@@ -6,6 +6,7 @@
  *                                shorter), a cut where a dissolve can be made
  *   four arrows                  a clip's, overlay's or sound's middle (move)
  *   ][                           a clip's end with Ctrl held (roll the cut)
+ *   a diagonal arrow             an overlay's corner in the Viewer (its size)
  *   the Wimp's own               anywhere else
  *
  * The shapes are drawn here (2 bits a pixel, OS_Word 21 0) as pointer
@@ -80,6 +81,24 @@ static const char *const SHAPES[PTR_N][16] = {
         "..#oo#....#oo#..",
         "..####....####..",
         "................",
+    },
+    { /* PTR_SIZE */
+        "######..........",
+        "#oooo#..........",
+        "#ooo#...........",
+        "#oooo#..........",
+        "#o#ooo#.........",
+        "##.#ooo#........",
+        "....#ooo#.......",
+        ".....#ooo#......",
+        "......#ooo#.....",
+        ".......#ooo#....",
+        "........#ooo#.##",
+        ".........#ooo#o#",
+        "..........#oooo#",
+        "...........#ooo#",
+        "..........#oooo#",
+        "..........######",
     },
 };
 
