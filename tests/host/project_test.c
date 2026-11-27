@@ -3379,6 +3379,53 @@ static void moving_transitions(const char *ramp, const char *b, const char *out)
 /* ---- colour keyframes (colour.c, lut.c): keys set, the colour between
    them in the picture; before the first and after the last; split (both
    parts keep them); saved and opened; a dissolve's end; removed; cleared ---- */
+/* ---- detach.c: a clip's sound on an audio track */
+static void detach(const char *snd, const char *pic, const char *out)
+{
+    re_project *p = re_project_new();
+    re_project_add(p, snd, -1);
+    re_project_add(p, snd, -1);
+    re_item it;
+    re_project_item(p, 0, &it);
+    re_project_set_in_out(p, 0, 5, it.out);
+    re_project_volume(p, 0, -6);
+    re_project_sound_fade(p, 0, 0, 10);
+    re_sound_fx fx;
+    re_project_sound_fx(p, 0, &fx);
+    fx.pan = -50;
+    re_project_set_sound_fx(p, 0, &fx);
+    re_project_item(p, 0, &it);
+    int loud = peak_at(p, 40), len = re_project_length(p);
+    int k = -1, i = -1;
+    CHECK(re_project_detach_sound(p, 0, &k, &i) == 0 && k == 0 && i == 0, "detach: done: track %d, %d", k, i);
+    re_audio a;
+    re_item now;
+    re_project_item(p, 0, &now);
+    re_sound_fx afx;
+    CHECK(!re_project_audio(p, 0, 0, &a) && a.start == it.start && a.length == it.length && a.in == 5 && a.volume == -6
+              && a.fade_in == 10 && !a.muted && now.muted && re_project_length(p) == len
+              && !re_project_audio_sound_fx(p, 0, 0, &afx) && afx.pan == -50,
+          "detach: the sound at %d for %d from %d, %d dB, fade %d, pan %d; the clip muted %d", a.start, a.length, a.in,
+          a.volume, a.fade_in, afx.pan, now.muted);
+    int heard = peak_at(p, 40);
+    CHECK(abs(heard - loud) * 10 <= loud, "detach: heard the same: %d (was %d)", heard, loud);
+    CHECK(re_project_detach_sound(p, 0, NULL, NULL) == -1, "detach: again (muted)");
+    CHECK(re_project_undo(p) && re_project_audio_tracks(p) == 0 && (re_project_item(p, 0, &now), !now.muted),
+          "detach: one undo: %d tracks, muted %d", re_project_audio_tracks(p), now.muted);
+    re_project_redo(p);
+    CHECK(!re_project_save(p, out), "detach: saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_audio_count(p, 0) == 1 && abs(peak_at(p, 40) - loud) * 10 <= loud, "detach: opened: %d",
+          p ? peak_at(p, 40) : -1);
+    re_project_close(p);
+    /* not a picture (no sound) */
+    p = re_project_new();
+    re_project_add(p, pic, -1);
+    CHECK(re_project_detach_sound(p, 0, NULL, NULL) == -1 && re_project_audio_tracks(p) == 0, "detach: a picture");
+    re_project_close(p);
+}
+
 /* ---- slip.c: slip and slide */
 static void slips(const char *numbered)
 {
@@ -5005,6 +5052,7 @@ int main(int argc, char **argv)
     fades(a, b, argv[9], out);
     ranges(a, b);
     clip_sound(a, argv[9], out);
+    detach(argv[9], argv[13], out);
     stills(argv[10]);
     titles(a, argv[10], out);
     colours(a, b, out);

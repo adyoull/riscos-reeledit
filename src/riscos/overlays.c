@@ -277,7 +277,7 @@ void ov_menu_open(int x, int y, int ov)
     menu_shade(&m_overlay.item[O_TITLE].iflags, !o.title);
     menu_tick(&m_overlay.item[O_FADE_IN].flags, o.fade_in > 0);
     menu_tick(&m_overlay.item[O_FADE_OUT].flags, o.fade_out > 0);
-    m_overlay.item[O_SOUND].sub = fx_sound_menu(o.muted, o.sound_fade_in, o.sound_fade_out, 0, 0, o.volume);
+    m_overlay.item[O_SOUND].sub = fx_sound_menu(o.muted, o.sound_fade_in, o.sound_fade_out, 0, 0, o.volume, 1);
     menu_shade(&m_overlay.item[O_SOUND].iflags, !o.sound);
     r.r[1] = (intptr_t) &m_overlay;
     r.r[2] = x - 64;

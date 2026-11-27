@@ -1777,6 +1777,33 @@ static int script(int *b, int mask)
         re_item it;
         re_project_item(re_test_project(), 1, &it);
         CHECK(it.volume == -6, "Sound > Volume > -6 dB: %d", it.volume);
+        next(5150);
+        return click_tl(b, 60, 0, 2);
+    }
+    case 5150:
+        next(5151);
+        b[0] = 2; b[1] = 4; b[2] = -1; /* Sound > Detach the sound */
+        return 9;
+    case 5151: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_audio a;
+        re_project_item(re_test_project(), 1, &it);
+        CHECK(it.muted && re_project_audio_tracks(re_test_project()) == 1
+                  && !re_project_audio(re_test_project(), 0, 0, &a) && a.start == it.start && a.volume == -6,
+              "Sound > Detach the sound: muted %d, %d tracks, at %d (%d)", it.muted,
+              re_project_audio_tracks(re_test_project()), a.start, it.start);
+        next(5152);
+        return key_to(b, TL, 0x188); /* F8 */
+    }
+    case 5152: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        CHECK(!it.muted && re_project_audio_tracks(re_test_project()) == 0, "Detach: undone: muted %d, %d tracks",
+              it.muted, re_project_audio_tracks(re_test_project()));
         /* ---- the Inspector: open with the editor; the second clip selected; Brightness
            clicked at its end; Saturation dragged to 0 (one undo); Look > Warm; Reset; Mute;
            Ctrl-I closes and opens it ---- */

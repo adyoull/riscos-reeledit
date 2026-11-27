@@ -58,6 +58,17 @@ int fx_mute_toggle(int item)
     return 1;
 }
 
+/* A clip's sound put on an audio track, the clip muted (detach.c) */
+static int fx_detach(int item)
+{
+    int k = -1, i = -1;
+    if (!A.proj || re_project_detach_sound(A.proj, item, &k, &i))
+        return 0;
+    app_log("item %d: sound detached to A%d, %d", item, k + 1, i);
+    app_edited();
+    return 0; /* (no menu again: the clip's sound's gone) */
+}
+
 int fx_volume(int item, int db)
 {
     if (!A.proj || !re_project_volume(A.proj, item, db))
@@ -120,9 +131,9 @@ static MENU(N_SPEEDS + 1) m_speed = {"Speed", 7, 2, 7, 0, 200, 44, 0,
                                      {{0, -1, IT("400%")}, {0, -1, IT("200%")}, {0, -1, IT("150%")},
                                       {0, -1, IT("125%")}, {0, -1, IT("100%")}, {0, -1, IT("75%")},
                                       {0, -1, IT("50%")}, {2, -1, IT("25%")}, {0x80, -1, IT("Reversed")}}};
-static MENU(4) m_sound = {"Sound", 7, 2, 7, 0, 200, 44, 0,
+static MENU(5) m_sound = {"Sound", 7, 2, 7, 0, 300, 44, 0,
                           {{2, -1, IT("Mute")}, {0, -1, IT("Fade in")}, {2, -1, IT("Fade out")},
-                           {0x80, 0, IT("Volume")}}};
+                           {2, 0, IT("Volume")}, {0x80, -1, IT("Detach the sound")}}};
 const int FX_LEVELS[FX_N_LEVELS] = {12, 6, 3, 0, -3, -6, -12, -18, -24, -36};
 static MENU(FX_N_LEVELS) m_volume = {"Volume", 7, 2, 7, 0, 200, 44, 0,
                                      {{0, -1, IT("+12 dB")}, {0, -1, IT("+6 dB")}, {0, -1, IT("+3 dB")},
@@ -141,8 +152,9 @@ intptr_t fx_volume_menu(int volume)
     return (intptr_t) &m_volume;
 }
 
-intptr_t fx_sound_menu(int muted, int fade_in, int fade_out, int in_off, int out_off, int volume)
+intptr_t fx_sound_menu(int muted, int fade_in, int fade_out, int in_off, int out_off, int volume, int detach_off)
 {
+    menu_shade(&m_sound.item[S_DETACH].iflags, detach_off);
     menu_tick(&m_sound.item[S_MUTE].flags, muted);
     menu_tick(&m_sound.item[S_FADE_IN].flags, fade_in > 0);
     menu_tick(&m_sound.item[S_FADE_OUT].flags, fade_out > 0);
@@ -188,7 +200,8 @@ void fx_menu_open(int x, int y, int item)
         int out_dissolved = !re_project_item(A.proj, item + 1, &n) && n.mix;
         menu_shade(&m_clip.item[C_FADE_OUT].iflags, out_dissolved);
         m_clip.item[C_SOUND].sub =
-            fx_sound_menu(it.muted, it.sound_fade_in, it.sound_fade_out, in_dissolved, out_dissolved, it.volume);
+            fx_sound_menu(it.muted, it.sound_fade_in, it.sound_fade_out, in_dissolved, out_dissolved, it.volume,
+                          it.muted || it.countdown);
         menu_shade(&m_clip.item[C_SOUND].iflags, !it.sound);
         m_clip.item[C_SPEED].sub = (intptr_t) &m_speed;
         for (int k = 0; k < N_SPEEDS; k++)
@@ -222,6 +235,7 @@ void fx_menu_select(int *b)
         again = b[1] == S_MUTE ? fx_mute_toggle(i) : b[1] == S_FADE_IN ? fx_sound_fade_toggle(i, 0)
                 : b[1] == S_FADE_OUT ? fx_sound_fade_toggle(i, 1)
                 : b[1] == S_VOLUME && b[2] >= 0 && b[2] < FX_N_LEVELS ? fx_volume(i, FX_LEVELS[b[2]])
+                : b[1] == S_DETACH ? fx_detach(i)
                 : 0;
         break;
     case C_SPEED:

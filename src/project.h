@@ -214,6 +214,11 @@ int re_project_sound_fade(re_project *p, int item, int end, int length);
 /* A clip's sound's level, dB (-60 to +12; 0: as it is): kept as its mute is.
    1 changed, 0 not. */
 int re_project_volume(re_project *p, int item, int db);
+/* detach.c: a clip's sound put on an audio track (the same part of its file,
+   at its place, with its level, sound fades and clean-up) and the clip
+   muted, as one edit. 0 (*track, *i: where it went), or -1 (not a clip with
+   sound to hear). */
+int re_project_detach_sound(re_project *p, int item, int *track, int *i);
 
 /* A clip's colour (colour.c): each setting from "as it is" (re_colour_none) */
 typedef struct
