@@ -47,6 +47,7 @@
 
 #include "project.h"
 #include "export.h"
+#include "riscos/menu.h"
 #include "sprites.h"
 #include "still.h"
 #include "fake/screens.h"
@@ -204,7 +205,7 @@ static int child_args(const char *mode, char a[][300], int max)
     return k < 0 ? k : k - skip;
 }
 
-static int plots, reports, questions, answer = 3, closedown, acks, menus, savebox_opens, drags;
+static int plots, reports, questions, answer = 3, closedown, acks, menus, menu_count, savebox_opens, drags;
 static int filetypes_set, dataloads_sent, plots_tl, prequit_acks, key_sent;
 void tl_refresh(void);
 static int moritas_sent; /* (TaskWindow_Morite: a child killed) */
@@ -564,6 +565,9 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             S.menu = NULL;
         } else {
             menus++;
+            const MENU(64) *m = (const void *) r->r[1]; /* (its items: as this machine lays them out) */
+            for (menu_count = 1; menu_count < 64 && !(m->item[menu_count - 1].flags & 0x80); menu_count++)
+                ;
             scr_menu_open((const void *) r->r[1], (int) r->r[2], (int) r->r[3]);
         }
         break;
@@ -1868,14 +1872,15 @@ static int script(int *b, int mask)
         return in_row(b, 7, 300, 0x400); /* Effect: its menu */
     }
     case 4070:
-        CHECK(menus == mark + 1, "Inspector: Effect gave no menu");
+        CHECK(menus == mark + 1 && menu_count == RE_EFFECTS, "Inspector: Effect gave no menu, or %d items",
+              menu_count);
         next(4071);
-        b[0] = 1; b[1] = -1; /* Negative */
+        b[0] = 6; b[1] = -1; /* Vignette (fx.c's, past plus's) */
         return 9;
     case 4071: {
         if (nulls)
             return 0;
-        CHECK(re_project_effect(re_test_project(), 1) == 1, "Inspector: Effect > Negative: %d",
+        CHECK(re_project_effect(re_test_project(), 1) == 6, "Inspector: Effect > Vignette: %d",
               re_project_effect(re_test_project(), 1));
         re_project_set_effect(re_test_project(), 1, 0); /* (as it was) */
         app_edited();

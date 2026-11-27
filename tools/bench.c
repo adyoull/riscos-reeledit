@@ -146,6 +146,7 @@ int main(int argc, char **argv)
     re_hold_register();
     re_chroma_register();
     re_looks_register();
+    re_fx_register();
     re_lut_register();
     /* (as ReelEdit: NEON where there is, quick scaling; BENCH_C or
        BENCH_ACCURATE set to any value leaves either out, to compare) */

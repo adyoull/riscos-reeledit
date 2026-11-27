@@ -3,6 +3,8 @@
  *   Negative   invert (shotcut:filter "invert")
  *   Sketch     charcoal ("charcoal")
  *   Posterise  threshold: black or white, no greys ("threshold")
+ * and ReelEdit's own (fx.c): Blur, Sharpen, Vignette, Mirror and Border
+ * ("reeledit_blur" and so on, which Shotcut leaves out),
  * marked shotcut:reeledit_effect with which it is. One at a time; kept as
  * a clip's colour is (splits, speed, copy and paste), a dissolve's ends
  * given their clips' (rp_fit_effect).
@@ -15,8 +17,17 @@
 
 #define MARK "shotcut:reeledit_effect"
 
-const char *const re_effects[RE_EFFECTS] = {"None", "Negative", "Sketch", "Posterise"};
-static const char *const SERVICES[RE_EFFECTS] = {NULL, "invert", "charcoal", "threshold"};
+const char *const re_effects[RE_EFFECTS] = {"None",    "Negative", "Sketch", "Posterise", "Blur",
+                                            "Sharpen", "Vignette", "Mirror", "Border"};
+static const char *const SERVICES[RE_EFFECTS] = {NULL,
+                                                 "invert",
+                                                 "charcoal",
+                                                 "threshold",
+                                                 "reeledit_blur",
+                                                 "reeledit_sharpen",
+                                                 "reeledit_vignette",
+                                                 "reeledit_mirror",
+                                                 "reeledit_border"};
 
 static mlt_filter effect_filter(mlt_producer cut)
 {

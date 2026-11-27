@@ -454,14 +454,20 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <div class="box tech"><b class="label">TECHNICAL STUFF</b>The colour settings become a single FFmpeg <code>lutyuv</code> filter on the clip (<code>avfilter.lutyuv</code> in the project file, marked <code>shotcut:filter=reeleditColour</code>). It works in the same picture format the Viewer uses, so each pixel costs one look-up in a table: on the testbed a Sepia clip still played at 13 to 29 milliseconds a picture. ReelEdit's copy of MLT has a fix so that FFmpeg's filters work with the FFmpeg 5.1 that RISC OS has.</div>
 
 <h4>Special effects</h4>
-<p>Under the sliders, <b>Effect</b> is a menu of three bolder changes:</p>
+<p>Under the sliders, <b>Effect</b> is a menu of bolder changes:</p>
 <ul>
 <li><b>Negative</b> turns the picture into its negative: light parts dark, and each colour its opposite.</li>
 <li><b>Sketch</b> turns the picture into a drawing: dark lines where the edges are, on white.</li>
 <li><b>Posterise</b> makes every part of the picture black or white, with no greys.</li>
+<li><b>Blur</b> softens the whole picture, for a dreamy look or to play down a busy background.</li>
+<li><b>Sharpen</b> makes edges crisper. It helps a slightly soft clip, but it can't rescue one that's out of focus.</li>
+<li><b>Vignette</b> darkens the edges and corners, which draws the eye to the middle.</li>
+<li><b>Mirror</b> turns the picture left for right. Writing in it reads backwards.</li>
+<li><b>Border</b> puts a white frame around the picture, like a photo print.</li>
 </ul>
 <figure><img src="images/effect-sketch.png" alt="A clip with the Sketch effect"><figcaption>clipb with Effect set to Sketch: the test card drawn as lines. The red and yellow square is a green screen overlay on V2, which the effect doesn't touch.</figcaption></figure>
 <p>A clip has one effect at a time, as well as its colour settings. Choose <b>None</b> to take it off. (Reset the colour leaves the effect alone.)</p>
+<div class="box warn"><b class="label">WARNING</b>Shotcut doesn't know Blur, Sharpen, Vignette, Mirror or Border as ReelEdit makes them. If you open the project in Shotcut, those clips play without the effect.</div>
 
 <h4>Colour that changes: colour keys</h4>
 <p>A clip's colour can change as it plays: a scene warming as the sun sets, or a picture draining to black and white. Put the playhead in the clip, open the Colour page and click <b>Colour keys</b> so that it says <b>On</b>. ReelEdit puts a key at the clip's start and one at the playhead, both with the colour as it is.</p>
@@ -884,7 +890,7 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/view-menu.png" alt="View menu"><figcaption>View: zoom, Attach the Timeline, Snapping, Viewer size, Clips…, Use proxies and Inspector. (This picture was taken before the Inspector was added.)</figcaption></figure>
 <figure><img src="images/info-window.png" alt="Video information"><figcaption>Video information, from the main menu or a clip's menu: details of the selected clip and of the project.</figcaption></figure>
 
-<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test67). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
+<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test74). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
 </main>
 </body>
 </html>

@@ -53,7 +53,8 @@ Wipes: select a dissolve and choose its Transition in the Inspector
 (Dissolve, Wipe from the left, from the top, Barn doors, Diagonal,
 Circle, Box, Clock), with Softness (its edge) and Direction.
 
-Effects (a clip's Colour tab): Negative, Sketch, Posterise. Green
+Effects (a clip's Colour tab): Negative, Sketch, Posterise, Blur,
+Sharpen, Vignette, Mirror, Border. Green
 screen (an overlay's Key out): Green or Blue made see-through, with a
 Tolerance. Loudness (the Inspector with nothing selected): the whole
 film evened out as it plays and exports, for the web (-14 LUFS) or TV

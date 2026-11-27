@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test67), and
+These are in the test versions after Beta 3 (0.3-test57 to test74), and
 in the User Guide:
 
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
@@ -34,6 +34,7 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **More effects**: blur, sharpen, vignette, mirror and a white border.
 - **Colour keys**: a clip's colour changing as it plays.
 - **More transitions**: push, slide in, zoom in, dip to black or white.
 - **Ducking**: music on the audio tracks brought down under the clips'

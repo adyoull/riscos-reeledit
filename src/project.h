@@ -333,14 +333,22 @@ void re_cube_yuv420p(const uint8_t *table, uint8_t *img, int w, int h, int stren
 void re_cube_register(void);
 
 /* A clip's special effect (effect.c): re_effects' (0 None, Negative, Sketch,
-   Posterise). A clip's (-1: not a clip), and set: 1 changed, 0 not. */
-#define RE_EFFECTS 4
+   Posterise, Blur, Sharpen, Vignette, Mirror, Border). A clip's (-1: not a
+   clip), and set: 1 changed, 0 not. */
+#define RE_EFFECTS 9
 extern const char *const re_effects[RE_EFFECTS];
 int re_project_effect(re_project *p, int item);
 int re_project_set_effect(re_project *p, int item, int kind);
 /* The filters that do them, in yuv420p (looks.c; over the plus module's), registered with MLT (re_mlt_start does
    it) */
 void re_looks_register(void);
+/* fx.c: ReelEdit's own effects (Blur on), in yuv420p: the services
+   re_fx_services[kind], registered with MLT (re_mlt_start does it), and the
+   sum on one yuv420p picture (amount: 1 standard) */
+enum { RE_FX_BLUR, RE_FX_SHARPEN, RE_FX_VIGNETTE, RE_FX_MIRROR, RE_FX_BORDER, RE_FX };
+extern const char *const re_fx_services[RE_FX];
+void re_fx_apply(int kind, uint8_t *picture, int width, int height, double amount);
+void re_fx_register(void);
 
 /* lut.c: "avfilter.lutyuv" registered over the avformat module's: colour.c's
    tables made here (not FFmpeg's 65536 values a table), any other

@@ -3379,6 +3379,86 @@ static void moving_transitions(const char *ramp, const char *b, const char *out)
 /* ---- colour keyframes (colour.c, lut.c): keys set, the colour between
    them in the picture; before the first and after the last; split (both
    parts keep them); saved and opened; a dissolve's end; removed; cleared ---- */
+/* ---- fx.c: Blur, Sharpen, Vignette, Mirror and Border */
+static void more_effects(const char *ramp_clip, const char *b, const char *out)
+{
+    /* the sums on a made picture, 64x36 */
+    enum { W = 64, H = 36 };
+    static uint8_t pic[W * H * 3 / 2];
+    int cw = W / 2, chh = H / 2;
+#define FILL(fn)                                                                                                          \
+    for (int j = 0; j < H; j++)                                                                                           \
+        for (int i = 0; i < W; i++)                                                                                       \
+            pic[j * W + i] = (uint8_t) (fn);                                                                              \
+    memset(pic + W * H, 128, (size_t) cw * chh);                                                                          \
+    memset(pic + W * H + cw * chh, 200, (size_t) cw * chh)
+    FILL(i < W / 2 ? 30 : 220); /* (a hard edge down the middle) */
+    for (int j = 0; j < chh; j++)
+        pic[W * H + cw * chh + j * cw + 3] = 100; /* (and a line in V) */
+    re_fx_apply(RE_FX_BLUR, pic, W, H, 1.0);
+    int edge0 = pic[18 * W + 31], edge1 = pic[18 * W + 32], far0 = pic[18 * W + 2], far1 = pic[18 * W + 61];
+    CHECK(edge0 > 40 && edge0 < 125 && edge1 > 125 && edge1 < 210 && far0 == 30 && far1 == 220
+              && pic[W * H + cw * chh + 20] == 200 && pic[W * H + cw * chh + 3] > 110,
+          "fx: blur softens the edge (%d %d), leaves the flat (%d %d)", edge0, edge1, far0, far1);
+    FILL(i < W / 2 ? 100 : 140);
+    re_fx_apply(RE_FX_SHARPEN, pic, W, H, 1.0);
+    int s0 = pic[18 * W + 31], s1 = pic[18 * W + 32];
+    CHECK(s0 < 100 && s1 > 140 && pic[18 * W + 2] == 100 && pic[18 * W + 60] == 140,
+          "fx: sharpen pushes the edge apart: %d %d", s0, s1);
+    FILL(200);
+    re_fx_apply(RE_FX_VIGNETTE, pic, W, H, 1.0);
+    int mid = pic[18 * W + 32], corner = pic[0], side = pic[18 * W + 0];
+    CHECK(mid == 200 && corner < 16 + (200 - 16) * 0.45 && corner >= 16 && side > corner && side < 200
+              && pic[W * H + cw * chh] < 200 && pic[W * H + cw * chh + 9 * cw + 16] == 200,
+          "fx: vignette: the middle %d, the side %d, the corner %d", mid, side, corner);
+    FILL(i * 3);
+    pic[W * H + 0] = 77;
+    re_fx_apply(RE_FX_MIRROR, pic, W, H, 1.0);
+    CHECK(pic[5 * W + 0] == (W - 1) * 3 && pic[5 * W + W - 1] == 0 && pic[W * H + cw - 1] == 77 && pic[W * H] == 128,
+          "fx: mirror: %d .. %d", pic[5 * W], pic[5 * W + W - 1]);
+    FILL(60);
+    re_fx_apply(RE_FX_BORDER, pic, W, H, 1.0);
+    CHECK(pic[0] == 235 && pic[18 * W + 0] == 235 && pic[18 * W + 1] == 235 && pic[18 * W + 2] == 60
+              && pic[18 * W + W - 1] == 235 && pic[(H - 1) * W + 30] == 235 && pic[18 * W + 32] == 60
+              && pic[W * H + cw * chh] == 128 && pic[W * H + cw * chh + 9 * cw + 16] == 200
+              && pic[W * H + cw * chh + 9 * cw + cw - 1] == 128,
+          "fx: border: %d %d %d", pic[0], pic[18 * W + 2], pic[18 * W + 32]);
+#undef FILL
+
+    /* on a clip: ramp.png (light to the right) after b (which sets 320x180) */
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, b, -1);
+    re_project_add(p, ramp_clip, -1);
+    re_item it;
+    re_project_item(p, 1, &it);
+    int f = it.start + 5;
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int left = luma_xy(e, f, 20, 90), right = luma_xy(e, f, 300, 90);
+    CHECK(re_project_set_effect(p, 1, 7) == 1, "fx: Mirror set");
+    re_engine_refresh(e);
+    int ml = luma_xy(e, f, 20, 90), mr = luma_xy(e, f, 300, 90);
+    CHECK(abs(ml - right) <= 3 && abs(mr - left) <= 3 && left < right - 100, "fx: a mirrored clip: %d %d (was %d %d)", ml,
+          mr, left, right);
+    re_project_set_effect(p, 1, 8);
+    re_engine_refresh(e);
+    int bl = luma_xy(e, f, 1, 90), br = luma_xy(e, f, 318, 90), bm = luma_xy(e, f, 160, 90);
+    CHECK(bl >= 230 && br >= 230 && abs(bm - ramp_y(160)) <= 4, "fx: a border: %d %d, the middle %d", bl, br, bm);
+    re_project_set_effect(p, 1, 6);
+    re_engine_refresh(e);
+    int vc = luma_xy(e, f, 2, 2), vm = luma_xy(e, f, 160, 90);
+    CHECK(vc < 25 && abs(vm - ramp_y(160)) <= 4, "fx: a vignette: the corner %d, the middle %d", vc, vm);
+    re_project_set_effect(p, 1, 4);
+    re_project_item(p, 1, &it);
+    CHECK(it.effect == 4 && !strcmp(re_effects[4], "Blur"), "fx: Blur: %d", it.effect);
+    CHECK(!re_project_save(p, out) && count(out, "reeledit_blur") >= 1, "fx: saved");
+    re_engine_close(e);
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_effect(p, 1) == 4, "fx: read back: %d", p ? re_project_effect(p, 1) : -1);
+    re_project_close(p);
+}
+
 static void colour_keys(const char *ramp_clip, const char *b, const char *out)
 {
     re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
@@ -4877,6 +4957,7 @@ int main(int argc, char **argv)
     ducking(b, argv[9]);
     moving_transitions(argv[13], b, out);
     colour_keys(argv[13], b, out);
+    more_effects(argv[13], b, out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);
