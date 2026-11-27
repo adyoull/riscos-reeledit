@@ -40,6 +40,7 @@
 #define FILETYPE_VIDEO     0xFB2
 #define FILETYPE_WAV       0xFB1
 #define FILETYPE_MP3       0x1AD
+#define FILETYPE_GIF       0x695
 #define MSG_TW_OUTPUT      0x808C1
 #define MSG_TW_EGO         0x808C2
 #define MSG_TW_MORIO       0x808C3
@@ -58,8 +59,10 @@ enum { M_SIZE, M_QUALITY, M_PRESET, M_FORMAT, M_N };
 static const int HEIGHTS[5] = {0, 1080, 720, 480, 360};
 static const char *const SIZE_NAMES[5] = {"The project's", "1080 lines", "720 lines", "480 lines", "360 lines"};
 static const char *const QUALITY_NAMES[3] = {"Small file", "Normal", "High"};
-static const char *const FORMAT_NAMES[RE_EXPORT_FORMATS] = {"MP4 video", "WAV sound", "MP3 sound"};
-static const int FORMAT_TYPES[RE_EXPORT_FORMATS] = {FILETYPE_VIDEO, FILETYPE_WAV, FILETYPE_MP3};
+static const char *const FORMAT_NAMES[RE_EXPORT_FORMATS] = {"MP4 video", "WAV sound", "MP3 sound", "MKV video",
+                                                            "Animated GIF"};
+static const int FORMAT_TYPES[RE_EXPORT_FORMATS] = {FILETYPE_VIDEO, FILETYPE_WAV, FILETYPE_MP3, FILETYPE_VIDEO,
+                                                    FILETYPE_GIF};
 static const char *const MP3_RATES[3] = {"128 kbit/s", "192 kbit/s", "320 kbit/s"}; /* (MP3's qualities) */
 
 /* The presets: format, size (HEIGHTS' index), quality */
@@ -75,6 +78,7 @@ static const preset PRESETS[] = {
     {"Archive (full size)", RE_EXPORT_MP4, 0, RE_EXPORT_HIGH},
     {"Podcast (MP3)", RE_EXPORT_MP3, 0, RE_EXPORT_NORMAL},
     {"Sound as it is (WAV)", RE_EXPORT_WAV, 0, RE_EXPORT_NORMAL},
+    {"Animated GIF (480p)", RE_EXPORT_GIF, 3, RE_EXPORT_NORMAL},
 };
 #define PRESETS_N ((int) (sizeof(PRESETS) / sizeof(PRESETS[0])))
 
@@ -133,7 +137,7 @@ static int preset_now(void)
 {
     for (int i = 0; i < PRESETS_N; i++)
         if (PRESETS[i].format == X.format && PRESETS[i].quality == X.quality
-            && (X.format != RE_EXPORT_MP4 || PRESETS[i].size == X.size))
+            && (re_export_is_sound(X.format) || PRESETS[i].size == X.size))
             return i;
     return -1;
 }
@@ -148,12 +152,13 @@ static void shade(int icon, int off)
 
 static void show(void)
 {
-    int p = preset_now(), sound = X.format != RE_EXPORT_MP4;
+    int p = preset_now(), sound = re_export_is_sound(X.format), no_quality = X.format == RE_EXPORT_WAV
+                                                                              || X.format == RE_EXPORT_GIF;
     snprintf(X.shown[M_SIZE], 24, "%s", sound ? "-" : SIZE_NAMES[X.size]);
     snprintf(X.shown[M_QUALITY], 24, "%s", QUALITY_NAMES[X.quality]);
     snprintf(X.shown[M_PRESET], 24, "%s", p < 0 ? "Custom" : PRESETS[p].name);
     snprintf(X.shown[M_FORMAT], 24, "%s", FORMAT_NAMES[X.format]);
-    if (X.format == RE_EXPORT_WAV)
+    if (no_quality)
         snprintf(X.shown[M_QUALITY], 24, "-");
     else if (X.format == RE_EXPORT_MP3)
         snprintf(X.shown[M_QUALITY], 24, "%s", MP3_RATES[X.quality]);
@@ -161,12 +166,12 @@ static void show(void)
     redraw_icons();
     if (X.win) { /* the option's tick, and shaded without VCHIQ (or for sound) */
         _kernel_swi_regs r;
-        int off = !X.can_hw || sound;
+        int off = !X.can_hw || sound || X.format == RE_EXPORT_GIF;
         int b[4] = {X.win, I_HW, (X.hw ? 1 << 21 : 0) | (off ? 1 << 22 : 0), (1 << 21) | (1 << 22)};
         r.r[1] = (intptr_t) b;
         ro_swi(Wimp_SetIconState, &r);
         shade(I_SIZE, sound);
-        shade(I_QUALITY, X.format == RE_EXPORT_WAV);
+        shade(I_QUALITY, no_quality);
     }
 }
 
@@ -353,10 +358,10 @@ static int start(const char *path, int safe)
     snprintf(nums[1], 16, "%d", X.quality);
     snprintf(nums[2], 16, "%d", X.hw && X.can_hw);
     const char *args[6] = {fmt, uproj, uout, nums[0], nums[1], nums[2]};
-    int sound = X.format != RE_EXPORT_MP4; /* (the sound alone: "-format wav" first) */
+    int other = X.format != RE_EXPORT_MP4; /* (not an MP4: "-format wav" (or mp3, mkv, gif) first) */
     snprintf(fmt, sizeof(fmt), "-format %s", re_export_format_name(X.format));
-    _kernel_oserror *e = app_child_start("export", sound ? args : args + 1, sound ? 6 : 5, "ReelEdit export", TXT_ID,
-                                         sound ? 0 : 2, cmd, sizeof(cmd));
+    _kernel_oserror *e = app_child_start("export", other ? args : args + 1, other ? 6 : 5, "ReelEdit export", TXT_ID,
+                                         re_export_is_sound(X.format) ? 0 : 2, cmd, sizeof(cmd));
     app_log("export to %s: %s%s%s", path, cmd, e ? ": " : "", e ? e->errmess : "");
     if (e) {
         app_report("The export couldn't be started (TaskWindow).");
@@ -451,7 +456,8 @@ void ex_click(int *b)
     }
     if ((b[4] != I_SIZE && b[4] != I_QUALITY && b[4] != I_PRESET && b[4] != I_FORMAT) || !(b[2] & 5))
         return;
-    if ((b[4] == I_SIZE && X.format != RE_EXPORT_MP4) || (b[4] == I_QUALITY && X.format == RE_EXPORT_WAV))
+    if ((b[4] == I_SIZE && re_export_is_sound(X.format))
+        || (b[4] == I_QUALITY && (X.format == RE_EXPORT_WAV || X.format == RE_EXPORT_GIF)))
         return; /* (shaded) */
     static MENU(PRESETS_N) m;
     int which = b[4] == I_SIZE ? M_SIZE : b[4] == I_QUALITY ? M_QUALITY : b[4] == I_PRESET ? M_PRESET : M_FORMAT;

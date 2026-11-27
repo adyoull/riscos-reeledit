@@ -17,11 +17,12 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test80), and
+These are in the test versions after Beta 3 (0.3-test57 to test81), and
 in the User Guide:
 
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
-  it is) and **the sound alone** as an MP3 or a WAV file.
+  it is, Animated GIF), **the sound alone** as an MP3 or a WAV file, and
+  **MKV** and **animated GIF** exports.
 - **Save the frame** at the playhead as a PNG or a sprite (File menu).
 - **Markers**: M marks the playhead's place on the ruler, [ and ] jump
   between them, and they can be named. Saved as Shotcut saves its markers.

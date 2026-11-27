@@ -19,6 +19,10 @@
  * (LAME: 128, 192 or 320 kbit/s for the three qualities). It's done when
  * the file has a sound stream and every frame's sound went in.
  *
+ * MKV: the same video and sound as the MP4, in Matroska. GIF: an animated
+ * GIF of the pictures alone (FFmpeg's gif encoder, 256 colours each picture
+ * by rgb8; no sound), 480 lines at most unless a size is given, looping.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "export.h"
@@ -37,7 +41,12 @@
 /* (patches/mlt 0020) */
 extern void mlt_avformat_prefer_limit(const char *spec);
 
-static const char *const FORMATS[RE_EXPORT_FORMATS] = {"mp4", "wav", "mp3"};
+static const char *const FORMATS[RE_EXPORT_FORMATS] = {"mp4", "wav", "mp3", "mkv", "gif"};
+
+int re_export_is_sound(int format)
+{
+    return format == RE_EXPORT_WAV || format == RE_EXPORT_MP3;
+}
 
 const char *re_export_format_name(int format)
 {
@@ -169,6 +178,8 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
         return -1;
     mlt_properties cp = MLT_CONSUMER_PROPERTIES(c);
     int h = s->height > 0 && s->height < profile->height ? s->height : profile->height;
+    if (s->format == RE_EXPORT_GIF && s->height <= 0 && h > RE_EXPORT_GIF_HEIGHT)
+        h = RE_EXPORT_GIF_HEIGHT; /* (a GIF the full size of a film: far too big) */
     int w = (int) ((double) profile->width * h / profile->height + 0.5);
     double dar = (double) profile->display_aspect_num / (profile->display_aspect_den ? profile->display_aspect_den : 1);
     if (dar > 0)
@@ -189,8 +200,19 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
     }
     mlt_properties_set_int(cp, "width", w);
     mlt_properties_set_int(cp, "height", h);
-    mlt_properties_set(cp, "f", "mp4");
-    mlt_properties_set(cp, "movflags", "+faststart");
+    if (s->format == RE_EXPORT_GIF) {
+        mlt_properties_set(cp, "f", "gif");
+        mlt_properties_set(cp, "vcodec", "gif");
+        mlt_properties_set(cp, "pix_fmt", "rgb8");
+        mlt_properties_set_int(cp, "loop", 0); /* (for ever) */
+        goto settings;
+    }
+    if (s->format == RE_EXPORT_MKV) {
+        mlt_properties_set(cp, "f", "matroska");
+    } else {
+        mlt_properties_set(cp, "f", "mp4");
+        mlt_properties_set(cp, "movflags", "+faststart");
+    }
     mlt_properties_set(cp, "vcodec", vcodec);
     mlt_properties_set(cp, "pix_fmt", "yuv420p");
     mlt_properties_set_int(cp, "g", s->gop > 0 ? s->gop : (int) (fps * 2 + 0.5));
@@ -209,6 +231,7 @@ static int encode(re_project *p, const char *out, const re_export_settings *s, c
 sound:
     mlt_properties_set_int(cp, "frequency", 48000);
     mlt_properties_set_int(cp, "channels", 2);
+settings:
     mlt_properties_set(cp, "rescale", "bilinear");
     mlt_properties_set_int(cp, "progressive", 1);
     mlt_properties_set_int(cp, "terminate_on_pause", 1);
@@ -356,7 +379,7 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
     }
     run r = {NULL, 0, 0, 0, progress, stop, ctx};
     const char *codecs[3];
-    int n = 0, sound = s->format == RE_EXPORT_WAV || s->format == RE_EXPORT_MP3;
+    int n = 0, sound = re_export_is_sound(s->format);
     if (sound) {
         codecs[n++] = s->format == RE_EXPORT_WAV ? "pcm_s16le" : "libmp3lame";
         if (!has_encoder(codecs[0])) {
@@ -366,6 +389,8 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
         }
     } else if (s->vcodec) {
         codecs[n++] = s->vcodec;
+    } else if (s->format == RE_EXPORT_GIF) {
+        codecs[n++] = "gif";
     } else {
         if (s->hardware && has_encoder("h264_encvchiq"))
             codecs[n++] = "h264_encvchiq";
@@ -495,7 +520,7 @@ int re_export_main(int argc, char **argv)
         return re_export_main(argc - 1, argv + 1);
     }
     int format = RE_EXPORT_MP4;
-    if (argc > 2 && !strncmp(argv[2], "-format ", 8)) { /* (the sound alone: exportbox.c) */
+    if (argc > 2 && !strncmp(argv[2], "-format ", 8)) { /* (not an MP4: exportbox.c) */
         format = re_export_format_of(argv[2] + 8);
         if (format < 0) {
             printf("failed: no such format as %s\n", argv[2] + 8);
@@ -508,7 +533,7 @@ int re_export_main(int argc, char **argv)
     }
     int proxy = argc > 1 && !strcmp(argv[1], "-proxy");
     if (argc < 4) {
-        printf("failed: usage: [-format wav|mp3] -export project out [height [quality [hardware [in out]]]], -proxy file out [hardware]\n"
+        printf("failed: usage: [-format wav|mp3|mkv|gif] -export project out [height [quality [hardware [in out]]]], -proxy file out [hardware]\n"
                "  (-export ... in out 1: scaled as previews are; a first argument \"-decoders SPEC\": the hardware decoders this may open)\n");
         return 2;
     }

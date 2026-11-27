@@ -376,7 +376,7 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             exports_typed++;
             break;
         }
-        if (r->r[0] == 18 && (r->r[2] == 0xFB1 || r->r[2] == 0x1AD || r->r[2] == 0xB60 || r->r[2] == 0xFF9 || r->r[2] == 0xFFF)) {
+        if (r->r[0] == 18 && (r->r[2] == 0xFB1 || r->r[2] == 0x1AD || r->r[2] == 0xB60 || r->r[2] == 0xFF9 || r->r[2] == 0xFFF || r->r[2] == 0x695)) {
             other_type = (int) r->r[2]; /* (a sound exported, a frame or subtitles saved) */
             other_types++;
             snprintf(other_type_path, sizeof(other_type_path), "%s", (const char *) r->r[1]);
@@ -4261,10 +4261,65 @@ static int script(int *b, int mask)
         re_test_export_choices(&f, &s, &q);
         CHECK(f == 2 && q == 1 && !strcmp(nm + strlen(nm) - 4, "/mp3"), "Preset > Podcast: format %d, quality %d, \"%s\"",
               f, q, nm);
+        next(5180);
+        b[0] = 6; b[1] = -1; /* Animated GIF (480p) */
+        return 9;
+    }
+    case 5180: {
+        const char *nm = re_test_export_name();
+        int f, s, q;
+        re_test_export_choices(&f, &s, &q);
+        CHECK(f == RE_EXPORT_GIF && s == 3 && !strcmp(nm + strlen(nm) - 4, "/gif"),
+              "Preset > Animated GIF: format %d, size %d, \"%s\"", f, s, nm);
+        mark = menus;
+        next(5186);
+        b[0] = W[6].box[0] + 600; b[1] = W[6].box[3] - 354; b[2] = 4; b[3] = EXPW; b[4] = 5; /* Quality: shaded */
+        return 6;
+    }
+    case 5186: {
+        CHECK(menus == mark, "Quality gave a menu for a GIF");
+        snprintf(re_test_export_name(), 256, "ADFS::Disc.$.Loop/gif");
+        mark2_reports = other_types;
+        next(5181);
+        b[0] = W[6].box[2] - 50; b[1] = W[6].box[1] + 40; b[2] = 4; b[3] = EXPW; b[4] = 8; /* Export */
+        return 6;
+    }
+    case 5181: {
+        char a[8][300];
+        int n = child_args("export", a, 8);
+        CHECK(n == 6 && !strcmp(a[0], "-format gif") && !strcmp(a[2], "ADFS::Disc.$.Loop/gif") && !strcmp(a[3], "480")
+                  && strncmp(child_decoders, "h264_vchiq=0,", 13),
+              "Export, GIF: %d arguments (%s, %s, %s), decoders \"%s\"", n, n > 0 ? a[0] : "-", n > 2 ? a[2] : "-",
+              n > 3 ? a[3] : "-", child_decoders);
+        next(5182);
+        memset(b, 0, 24);
+        b[0] = 24; b[1] = 0x7A0; b[2] = 100; b[4] = 0x808C2; b[5] = 0x52454558; /* TaskWindow_Ego */
+        return 17;
+    }
+    case 5182:
+        next(5183);
+        memset(b, 0, 64);
+        b[1] = 0x7A0; b[2] = 101; b[4] = 0x808C1;
+        b[5] = (int) strlen("done\n");
+        memcpy(&b[6], "done\n", b[5]);
+        b[0] = 24 + ((b[5] + 3) & ~3);
+        return 17;
+    case 5183:
+        next(5184);
+        memset(b, 0, 24);
+        b[0] = 20; b[1] = 0x7A0; b[2] = 102; b[4] = 0x808C3; /* TaskWindow_Morio */
+        return 17;
+    case 5184:
+        CHECK(other_types == mark2_reports + 1 && other_type == 0x695, "the GIF exported: %d types set (&%X)",
+              other_types - mark2_reports, other_type);
+        mark = menus;
+        next(5185);
+        b[0] = W[6].box[0] + 200; b[1] = W[6].box[3] - 226; b[2] = 4; b[3] = EXPW; b[4] = 10; /* Preset */
+        return 6;
+    case 5185:
         next(5041);
         b[0] = 0; b[1] = -1; /* (back to YouTube: a video, for the exports after) */
         return 9;
-    }
     case 5041:
         next(5046);
         b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */

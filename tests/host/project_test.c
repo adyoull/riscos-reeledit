@@ -2532,6 +2532,75 @@ static void stream_info(const char *file, int *video, int *codec, double *secs, 
     avformat_close_input(&fc);
 }
 
+/* ---- MKV and GIF exports: the container, the video codec, the size; a GIF has no sound and is 480 lines at
+   most unless asked */
+static void probe(const char *file, char *fmt, int fmt_size, int *vcodec, int *w, int *h, int *audio, int *frames)
+{
+    AVFormatContext *fc = NULL;
+    *fmt = 0, *vcodec = -1, *w = *h = *audio = *frames = 0;
+    if (avformat_open_input(&fc, file, NULL, NULL) < 0)
+        return;
+    if (avformat_find_stream_info(fc, NULL) >= 0) {
+        snprintf(fmt, fmt_size, "%s", fc->iformat->name);
+        for (unsigned i = 0; i < fc->nb_streams; i++) {
+            AVCodecParameters *cp = fc->streams[i]->codecpar;
+            if (cp->codec_type == AVMEDIA_TYPE_VIDEO && *vcodec < 0) {
+                *vcodec = cp->codec_id, *w = cp->width, *h = cp->height;
+                AVPacket *pk = av_packet_alloc();
+                while (pk && av_read_frame(fc, pk) >= 0) {
+                    *frames += pk->stream_index == (int) i;
+                    av_packet_unref(pk);
+                }
+                av_packet_free(&pk);
+            }
+            *audio |= cp->codec_type == AVMEDIA_TYPE_AUDIO;
+        }
+    }
+    avformat_close_input(&fc);
+}
+
+static void other_exports(const char *proj, const char *big)
+{
+    char err[200], fmt[64];
+    int vc, w, h, audio, frames;
+    re_project *p = re_project_open(proj, 0);
+    int len = p ? re_project_length(p) : 0;
+    re_project_close(p);
+    re_export_settings s = {0, RE_EXPORT_NORMAL, 0, NULL, 0, 0, 0, 0, 0, RE_EXPORT_MKV};
+    int r = re_export(proj, "other-test.mkv", &s, NULL, NULL, NULL, err, sizeof(err));
+    probe("other-test.mkv", fmt, sizeof(fmt), &vc, &w, &h, &audio, &frames);
+    CHECK(r == 0 && strstr(fmt, "matroska") && vc != AV_CODEC_ID_NONE && vc >= 0 && w == 320 && h == 180 && audio
+              && frames == len,
+          "MKV export: %d (%s), %s, codec %d, %dx%d, sound %d, %d frames (%d)", r, err, fmt, vc, w, h, audio, frames, len);
+    s.format = RE_EXPORT_GIF;
+    r = re_export(proj, "other-test.gif", &s, NULL, NULL, NULL, err, sizeof(err));
+    probe("other-test.gif", fmt, sizeof(fmt), &vc, &w, &h, &audio, &frames);
+    CHECK(r == 0 && !strcmp(fmt, "gif") && vc == AV_CODEC_ID_GIF && w == 320 && h == 180 && !audio && frames == len
+              && strstr(re_export_report(), "encoder gif,"),
+          "GIF export: %d (%s), %s, codec %d, %dx%d, sound %d, %d frames (%d)", r, err, fmt, vc, w, h, audio, frames, len);
+    /* a big project: the GIF 480 lines; asked for 360, 360 */
+    p = re_project_new();
+    re_project_add(p, big, -1);
+    CHECK(!re_project_save(p, "other-big-test.mlt"), "GIF export: the big project saved");
+    re_project_close(p);
+    s.range = 1, s.in = 0, s.out = 2;
+    r = re_export("other-big-test.mlt", "other-test.gif", &s, NULL, NULL, NULL, err, sizeof(err));
+    probe("other-test.gif", fmt, sizeof(fmt), &vc, &w, &h, &audio, &frames);
+    CHECK(r == 0 && h == RE_EXPORT_GIF_HEIGHT && frames == 3, "GIF export of a big project: %d (%s), %dx%d, %d frames", r,
+          err, w, h, frames);
+    s.height = 360;
+    r = re_export("other-big-test.mlt", "other-test.gif", &s, NULL, NULL, NULL, err, sizeof(err));
+    probe("other-test.gif", fmt, sizeof(fmt), &vc, &w, &h, &audio, &frames);
+    CHECK(r == 0 && h == 360, "GIF export at 360 lines: %d (%s), %dx%d", r, err, w, h);
+    CHECK(re_export_format_of("mkv") == RE_EXPORT_MKV && re_export_format_of("gif") == RE_EXPORT_GIF
+              && !strcmp(re_export_format_name(RE_EXPORT_GIF), "gif") && re_export_is_sound(RE_EXPORT_MP3)
+              && !re_export_is_sound(RE_EXPORT_GIF) && !re_export_is_sound(RE_EXPORT_MKV),
+          "other exports: the formats' names");
+    remove("other-test.mkv");
+    remove("other-test.gif");
+    remove("other-big-test.mlt");
+}
+
 static void sound_exports(const char *proj)
 {
     re_project *p = re_project_open(proj, 0);
@@ -5090,6 +5159,7 @@ int main(int argc, char **argv)
     keyframes(a, argv[11], out);
     export(a, argv[9], out, "export-test.mp4");
     sound_exports(out);
+    other_exports(out, argv[7]);
     frame_grab(a, b);
     markers(a, b, out);
     dragged_overlays(a, argv[10], out);
