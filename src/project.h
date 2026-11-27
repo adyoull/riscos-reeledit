@@ -460,6 +460,19 @@ void re_chroma_register(void);
    lower third (its place can be changed as any overlay's; not its size:
    the title's own). Its index, or -1. */
 int re_project_title_add(re_project *p, const re_title *t, int frame, int length);
+
+/* Subtitles (subtitles.c): an .srt or .vtt file's cues (times in seconds,
+   text cleaned and in Latin-1), sorted by start: how many (*cues malloc'd,
+   free it), or -1 (it can't be read). Added as titles from a look (its
+   text replaced by each cue's), one undo: how many were added (*skipped:
+   left out, past the end or where the titles track is taken), -1. */
+typedef struct
+{
+    double start, end;
+    char text[512];
+} re_cue;
+int re_subtitles_read(const char *file, re_cue **cues);
+int re_project_subtitles_add(re_project *p, const char *file, const re_title *look, int *added, int *skipped);
 /* A title's settings (an overlay that's a title). 0, or -1. */
 int re_project_title(re_project *p, int i, re_title *t);
 /* A title changed (its text, font, size, colour, style or lines'

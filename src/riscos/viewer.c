@@ -1028,6 +1028,41 @@ static int is_cube(const char *path)
     return n > 5 && (path[n - 5] == '/' || path[n - 5] == '.') && !strcasecmp(path + n - 4, "cube");
 }
 
+/* A subtitles file (by its name: "film/srt" or "film.vtt") */
+static int is_subtitles(const char *path)
+{
+    size_t n = strlen(path);
+    return n > 4 && (path[n - 4] == '/' || path[n - 4] == '.')
+           && (!strcasecmp(path + n - 3, "srt") || !strcasecmp(path + n - 3, "vtt"));
+}
+
+/* Subtitles dropped: each line a title on the titles track, at its time (one undo) */
+static void subtitles_drop(const char *file)
+{
+    if (!A.proj || re_project_length(A.proj) <= 0) {
+        app_report("Put some video on the Timeline first, then drag the subtitles in.");
+        return;
+    }
+    re_title look;
+    re_title_default(&look);
+    int added = 0, skipped = 0, r = re_project_subtitles_add(A.proj, file, &look, &added, &skipped);
+    char t[200];
+    if (r < 0)
+        snprintf(t, sizeof(t), "The subtitles file can't be read.");
+    else if (!added && !skipped)
+        snprintf(t, sizeof(t), "There are no subtitles in that file (it should be an .srt or .vtt file).");
+    else if (skipped)
+        snprintf(t, sizeof(t), "%d subtitle%s added. %d %s left out: past the end of the film, or where there's "
+                 "already a title.", added, added == 1 ? "" : "s", skipped, skipped == 1 ? "was" : "were");
+    else
+        t[0] = 0;
+    app_log("subtitles: %s: %d added, %d left out", file, added, skipped);
+    if (added)
+        app_edited();
+    if (t[0])
+        app_report(t);
+}
+
 /* A .cube file dropped: on the clip it was dropped on (the Timeline's V1, at frame), or the selected clip */
 static void lut_drop(const char *file, int frame)
 {
@@ -2055,6 +2090,11 @@ static void message(int *b, int event)
         if (is_cube(file) && w != -2) { /* (a colour LUT: on a clip) */
             ack(b);
             lut_drop(file, tl && !tl_on_overlays(b[8]) && tl_on_audio(b[8]) < 0 ? frame : -1);
+            break;
+        }
+        if (is_subtitles(file) && w != -2 && !to_in) { /* (subtitles: titles) */
+            ack(b);
+            subtitles_drop(file);
             break;
         }
         if (to_in) /* (the Inspector takes only LUTs) */

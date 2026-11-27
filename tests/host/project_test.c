@@ -3033,6 +3033,66 @@ static void cube_luts(const char *a, const char *ramp, const char *out)
         remove(files[k]);
 }
 
+/* ---- subtitles (subtitles.c): an .srt (CRLF, a BOM, UTF-8, tags,
+   entities, out of order, one running into the next, one past the end) and
+   a .vtt (no hours, settings, a NOTE); added as titles, one undo ---- */
+static void subtitles(const char *a)
+{
+    FILE *f = fopen("subs-test.srt", "wb");
+    if (f) {
+        fputs("\xEF\xBB\xBF" "1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Caf\xC3\xA9</i> &amp; tea\r\nline two\r\n\r\n"
+              "3\r\n00:00:00,200 --> 00:00:00,600\r\n{\\an8}First \xE2\x80\x99here\xE2\x80\x99\r\n\r\n"
+              "2\r\n00:00:02,000 --> 00:00:03,000\r\nRuns into\r\n\r\n"
+              "4\r\n01:00:00,000 --> 01:00:01,000\r\nPast the end\r\n\r\n", f);
+        fclose(f);
+    }
+    if ((f = fopen("subs-test.vtt", "wb"))) {
+        fputs("WEBVTT\n\nNOTE a comment\nnot a cue\n\n00:01.500 --> 00:02.000 align:start line:0\n"
+              "Hello &lt;you&gt;\n\n", f);
+        fclose(f);
+    }
+    re_cue *c = NULL;
+    int n = re_subtitles_read("subs-test.srt", &c);
+    CHECK(n == 4 && fabs(c[0].start - 0.2) < 1e-6 && !strcmp(c[0].text, "First 'here'")
+              && fabs(c[1].start - 1.0) < 1e-6 && fabs(c[1].end - 2.5) < 1e-6
+              && !strcmp(c[1].text, "Caf\xE9 & tea\nline two") && !strcmp(c[2].text, "Runs into")
+              && fabs(c[3].start - 3600) < 1e-6,
+          "subtitles: the .srt read: %d, \"%s\", \"%s\"", n, n > 0 ? c[0].text : "", n > 1 ? c[1].text : "");
+    free(c);
+    n = re_subtitles_read("subs-test.vtt", &c);
+    CHECK(n == 1 && fabs(c[0].start - 1.5) < 1e-6 && fabs(c[0].end - 2.0) < 1e-6 && !strcmp(c[0].text, "Hello <you>"),
+          "subtitles: the .vtt read: %d, \"%s\"", n, n > 0 ? c[0].text : "");
+    free(c);
+    CHECK(re_subtitles_read("nothere-test.srt", &c) == -1, "subtitles: a file not there");
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);
+    re_project_add(p, a, -1);
+    double fps = re_project_fps(p);
+    re_title look;
+    re_title_default(&look);
+    int added = -1, skipped = -1;
+    int r = re_project_subtitles_add(p, "subs-test.srt", &look, &added, &skipped);
+    CHECK(r == 3 && added == 3 && skipped == 1 && re_project_track_overlays(p, 3) == 3,
+          "subtitles: added %d (%d), skipped %d, %d on the titles track", r, added, skipped,
+          re_project_track_overlays(p, 3));
+    re_overlay o0, o1, o2;
+    re_title t1;
+    re_project_overlay(p, 0, &o0);
+    re_project_overlay(p, 1, &o1);
+    re_project_overlay(p, 2, &o2);
+    re_project_title(p, 1, &t1);
+    int f2 = (int) lround(2.0 * fps);
+    CHECK(o0.title && o0.start == (int) lround(0.2 * fps) && o1.start == (int) lround(1.0 * fps)
+              && o1.start + o1.length == f2 && !strcmp(t1.text, "Caf\xE9 & tea\nline two") && o2.start == f2,
+          "subtitles: placed %d, %d+%d (cut to %d), %d: \"%s\"", o0.start, o1.start, o1.length, f2, o2.start,
+          t1.text);
+    re_project_undo(p);
+    CHECK(re_project_overlays(p) == 0, "subtitles: one undo: %d left", re_project_overlays(p));
+    re_project_close(p);
+    remove("subs-test.srt");
+    remove("subs-test.vtt");
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4465,6 +4525,7 @@ int main(int argc, char **argv)
     volume_keys(argv[9], argv[15], out);
     framing(a, argv[13], out);
     cube_luts(a, argv[13], out);
+    subtitles(a);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

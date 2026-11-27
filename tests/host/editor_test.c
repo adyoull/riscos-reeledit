@@ -206,6 +206,8 @@ void tl_refresh(void);
 static int moritas_sent; /* (TaskWindow_Morite: a child killed) */
 static int plots_wide; /* (OS_Plot given a coordinate past the VDU's 16 bits) */
 static char last_text[128], filetype_path[300], all_text[16384];
+static char watch_text[64]; /* (a text whose x is noted: watch_x; and the playhead's timecode's, tc_x) */
+static int watch_x = -99999, tc_x = -99999;
 static char last_report[300]; /* (the last Wimp_ReportError's text, with no buttons) */
 static int reports_mark;
 static unsigned colours_seen; /* bit 0: the selected clip's orange set */
@@ -588,6 +590,10 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
         }
         if ((r->r[0] & 0xFF) == 2) {
             snprintf(last_text, sizeof(last_text), "%s", (const char *) r->r[1]);
+            if (watch_text[0] && !strcmp(last_text, watch_text))
+                watch_x = (int) r->r[4];
+            if (!strncmp(last_text, "00:", 3) && strlen(last_text) == 11)
+                tc_x = (int) r->r[4];
             if (strlen(all_text) + strlen(last_text) + 2 < sizeof(all_text)) {
                 strcat(all_text, last_text);
                 strcat(all_text, "|");
@@ -4120,6 +4126,8 @@ static int script(int *b, int mask)
         CHECK(!strcmp(mk.text, "Opening"), "Marker's name: \"%s\"", mk.text);
         all_text[0] = 0;
         colours_seen = 0;
+        snprintf(watch_text, sizeof(watch_text), "Opening");
+        watch_x = tc_x = -99999;
         next(5058);
         b[0] = TL;
         return 1;
@@ -4127,6 +4135,10 @@ static int script(int *b, int mask)
     case 5058: {
         CHECK((colours_seen & 8) && strstr(all_text, "Opening"), "the markers not drawn on the ruler (\"%.200s\")",
               all_text);
+        /* (the playhead's on it: its name after the timecode, not under it) */
+        CHECK(tc_x > -99999 && watch_x >= tc_x + 11 * 16, "a marker's name under the playhead's timecode: at %d, it at %d",
+              watch_x, tc_x);
+        watch_text[0] = 0;
         shot("37-markers");
         next(5059);
         return key_to(b, TL, 0x188); /* F8 */
@@ -4452,6 +4464,37 @@ static int script(int *b, int mask)
         if (nulls)
             return 0;
         CHECK(re_project_overlays(re_test_project()) == mark, "F8: the title still there");
+        {
+            FILE *f = fopen("ed-subs.srt", "w");
+            if (f) {
+                fputs("1\n00:00:00,100 --> 00:00:00,500\nHello\n\n2\n02:00:00,000 --> 02:00:01,000\nLate\n", f);
+                fclose(f);
+            }
+        }
+        reports_mark = reports;
+        next(5119);
+        data_load(b, TL, W[1].box[0] + 200, 0xFFF, "ed-subs.srt"); /* subtitles dropped on the Timeline */
+        return 17;
+    case 5119: {
+        if (nulls)
+            return 0;
+        re_title t = {0};
+        int n = re_project_overlays(re_test_project()), found = 0;
+        for (int i = 0; i < n; i++)
+            if (!re_project_title(re_test_project(), i, &t) && !strcmp(t.text, "Hello"))
+                found = 1;
+        CHECK(n == mark + 1 && found && reports == reports_mark + 1 && strstr(last_report, "1 subtitle added")
+                  && strstr(last_report, "1 was left out"),
+              "subtitles dropped: %d titles (%d), %d reports \"%s\"", n - mark, found, reports - reports_mark,
+              last_report);
+        remove("ed-subs.srt");
+        next(5120);
+        return key_to(b, TL, 0x188); /* F8: one undo */
+    }
+    case 5120:
+        if (nulls)
+            return 0;
+        CHECK(re_project_overlays(re_test_project()) == mark, "F8: the subtitles not undone in one");
         next(270);
         return key_to(b, TL, 0x18D);
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */

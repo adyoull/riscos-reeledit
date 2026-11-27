@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test65), and
+These are in the test versions after Beta 3 (0.3-test57 to test67), and
 in the User Guide:
 
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
@@ -34,6 +34,8 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **Subtitles**: an .srt or .vtt file dragged on to the Timeline becomes
+  titles, each at its time.
 - **Colour LUTs**: a .cube file dragged on to a clip gives it that look,
   as strongly as you like.
 - **Fixed:** in a desktop of 256 colours or fewer, the Viewer and the

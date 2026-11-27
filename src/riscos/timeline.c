@@ -362,6 +362,14 @@ void tl_playhead(int frame)
     r.r[0] = T.win; r.r[1] = now - MARK_TEXT_W - 8; r.r[2] = -(WIN_H); r.r[3] = now + LABEL_W + 4;
     r.r[4] = 0;
     ro_swi(Wimp_ForceRedraw, &r);
+    if (A.proj && re_project_markers(A.proj)) { /* (a marker's name moved past the timecode, or back: the ruler) */
+        for (int k = 0; k < 2; k++) {
+            int at = k ? now : old;
+            r.r[0] = T.win; r.r[1] = at - MARKER_NAME_W; r.r[2] = -RULER_H;
+            r.r[3] = at + LABEL_W + MARKER_NAME_W + 8; r.r[4] = 0;
+            ro_swi(Wimp_ForceRedraw, &r);
+        }
+    }
     /* kept in view: a quarter of the way in when it goes off either side */
     if (now < T.scroll_x || now > T.scroll_x + T.vis_w - 16)
         scroll_to(now - T.vis_w / 4);
@@ -841,8 +849,11 @@ static void draw(int *b)
         triangle(x, oy, x + 20, oy - 10, x, oy - 20);
         char nm[64];
         fit_text(nm, sizeof(nm), mk.text, MARKER_NAME_W - 24);
-        rect(x + 22, oy - 22, x + 22 + text_width(nm) + 8, oy - 2);
-        text(nm, x + 26, oy - 20, 0x00000000, MARKER_COLOUR);
+        int nx = x + 22, nw = text_width(nm) + 8, phx = ox + x_of(T.playhead);
+        if (nx < phx + LABEL_W && nx + nw > phx - 2) /* (under the playhead's timecode: put after it) */
+            nx = phx + LABEL_W + 4;
+        rect(nx, oy - 22, nx + nw, oy - 2);
+        text(nm, nx + 4, oy - 20, 0x00000000, MARKER_COLOUR);
     }
     /* render previews (renders.c): under the ruler, each costly stretch red
        (to render), green (rendered) or amber (being rendered, as far as it's made) */
