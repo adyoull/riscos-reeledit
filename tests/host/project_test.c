@@ -3306,6 +3306,76 @@ static void ducking(const char *quiet_clip, const char *sound_clip)
     }
 }
 
+/* ---- transitions that move (moves.c): push, slide, zoom, dips; reverse;
+   kept and read back; saved and opened; back to a dissolve ---- */
+static void moving_transitions(const char *ramp, const char *b, const char *out)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, b, -1);    /* (the project's size: 320x180) */
+    re_project_add(p, ramp, -1); /* (a picture changing across: a move shows) */
+    re_project_add(p, b, -1);
+    int d = re_project_dissolve(p, 1, 20, 1);
+    re_item m;
+    re_project_item(p, d, &m);
+    int mid = m.start + 10, quarter = m.start + 5;
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int yb = luma_xy(e, re_project_length(p) - 2, 160, 90);
+    re_wipe w = {RE_WIPE_PUSH, 0, 0}, got;
+    /* push: the next clip in from the right, the last pushed out to the left */
+    CHECK(re_project_set_wipe(p, d, &w) == 1 && !re_project_wipe(p, d, &got) && got.kind == RE_WIPE_PUSH,
+          "moves: push set: %d", got.kind);
+    re_engine_refresh(e);
+    int l = luma_xy(e, mid, 40, 90), r = luma_xy(e, mid, 280, 90);
+    re_project_item(p, d, &m);
+    CHECK(abs(l - ramp_y(200)) <= 4 && abs(r - yb) <= 4 && !strcmp(m.name, "Push"),
+          "moves: push halfway: %d (want %d) %d (%d); %s", l, ramp_y(200), r, yb, m.name);
+    int lq = luma_xy(e, quarter, 300, 90), rq = luma_xy(e, quarter, 200, 90);
+    CHECK(abs(lq - yb) <= 4 && abs(rq - ramp_y(280)) <= 4, "moves: push a quarter in: %d at the right, %d further in",
+          lq, rq);
+    w.reverse = 1; /* (from the left) */
+    re_project_set_wipe(p, d, &w);
+    re_engine_refresh(e);
+    l = luma_xy(e, mid, 40, 90), r = luma_xy(e, mid, 280, 90);
+    CHECK(abs(l - yb) <= 4 && abs(r - ramp_y(120)) <= 4, "moves: push from the left: %d %d", l, r);
+    w.kind = RE_WIPE_PUSH + 1; /* slide in */
+    w.reverse = 0;
+    re_project_set_wipe(p, d, &w);
+    re_engine_refresh(e);
+    l = luma_xy(e, quarter, 40, 90), r = luma_xy(e, quarter, 300, 90);
+    CHECK(abs(l - ramp_y(40)) <= 4 && abs(r - yb) <= 4, "moves: slide a quarter in: %d %d", l, r);
+    w.kind = RE_WIPE_PUSH + 2; /* zoom */
+    re_project_set_wipe(p, d, &w);
+    re_engine_refresh(e);
+    int c = luma_xy(e, mid, 160, 90), k = luma_xy(e, mid, 3, 3);
+    CHECK(abs(c - yb) <= 4 && abs(k - ramp_y(3)) <= 4, "moves: zoom halfway: %d in the middle, %d in the corner", c, k);
+    w.kind = RE_WIPE_PUSH + 3; /* dip to black */
+    re_project_set_wipe(p, d, &w);
+    re_engine_refresh(e);
+    int dm = luma_xy(e, mid, 160, 90), dq = luma_xy(e, quarter, 160, 90);
+    CHECK(dm < 30 && abs(dq - (16 + (ramp_y(160) - 16) / 2)) <= 6,
+          "moves: dip to black: %d halfway, %d a quarter (want %d)", dm, dq, 16 + (ramp_y(160) - 16) / 2);
+    w.kind = RE_WIPE_PUSH + 4; /* dip to white */
+    re_project_set_wipe(p, d, &w);
+    re_engine_refresh(e);
+    dm = luma_xy(e, mid, 160, 90);
+    CHECK(dm > 220, "moves: dip to white: %d halfway", dm);
+    re_engine_close(e);
+    CHECK(!re_project_save(p, out) && count(out, "reeledit_move") == 1, "moves: saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && !re_project_wipe(p, d, &got) && got.kind == RE_WIPE_PUSH + 4, "moves: opened: %d", p ? got.kind : -9);
+    w.kind = 0;
+    re_project_set_wipe(p, d, &w);
+    e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    re_project_item(p, d, &m);
+    l = luma_xy(e, m.start + 10, 40, 90);
+    CHECK(!re_project_wipe(p, d, &got) && got.kind == 0 && abs(l - (ramp_y(40) + yb) / 2) <= 5,
+          "moves: back to a dissolve: %d, %d", got.kind, l);
+    re_engine_close(e);
+    re_project_close(p);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4743,6 +4813,7 @@ int main(int argc, char **argv)
     ripple_all(a, argv[11], "tone880.wav");
     meters();
     ducking(b, argv[9]);
+    moving_transitions(argv[13], b, out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

@@ -17,8 +17,10 @@
 #include <string.h>
 
 const char *const re_wipes[RE_WIPES] = {"Dissolve", "Wipe from the left", "Wipe from the top", "Barn doors",
-                                        "Diagonal", "Circle", "Box", "Clock"};
-static const char *const LUMAS[RE_WIPES] = {NULL, "luma01", "luma02", "luma03", "luma07", "luma16", "luma18", "luma22"};
+                                        "Diagonal", "Circle", "Box", "Clock", "Push", "Slide in", "Zoom in",
+                                        "Dip to black", "Dip to white"};
+static const char *const LUMAS[RE_WIPE_PUSH] = {NULL, "luma01", "luma02", "luma03", "luma07", "luma16", "luma18",
+                                                "luma22"};
 
 void re_wipe_none(re_wipe *w)
 {
@@ -50,10 +52,14 @@ int rp_mix_wipe(mlt_tractor t, re_wipe *w)
     const char *r = mlt_properties_get(lp, "resource");
     if (r && *r) {
         w->kind = -1; /* (another map: kept as it is) */
-        for (int i = 1; i < RE_WIPES; i++)
+        for (int i = 1; i < RE_WIPE_PUSH; i++)
             if (strstr(r, LUMAS[i]))
                 w->kind = i;
     }
+    const char *mv = mlt_properties_get(lp, "reeledit_move");
+    for (int i = 0; mv && *mv && i < RE_MOVES; i++)
+        if (!strcmp(mv, re_moves[i]))
+            w->kind = RE_WIPE_PUSH + i;
     w->softness = (int) lround(mlt_properties_get_double(lp, "softness") * 100);
     w->reverse = mlt_properties_get_int(lp, "invert") != 0;
     return 0;
@@ -78,8 +84,10 @@ int re_project_set_wipe(re_project *p, int mix, const re_wipe *want)
         rp_checkpoint(p);
     mlt_properties lp = MLT_TRANSITION_PROPERTIES(l);
     char res[24];
-    snprintf(res, sizeof(res), "%%%s.pgm", w.kind ? LUMAS[w.kind] : "");
-    mlt_properties_set(lp, "resource", w.kind ? res : "");
+    int luma = w.kind > 0 && w.kind < RE_WIPE_PUSH;
+    snprintf(res, sizeof(res), "%%%s.pgm", luma ? LUMAS[w.kind] : "");
+    mlt_properties_set(lp, "resource", luma ? res : "");
+    mlt_properties_set(lp, "reeledit_move", w.kind >= RE_WIPE_PUSH ? re_moves[w.kind - RE_WIPE_PUSH] : NULL);
     mlt_properties_set_double(lp, "softness", w.softness / 100.0);
     mlt_properties_set_int(lp, "invert", w.reverse);
     rp_changed(p);

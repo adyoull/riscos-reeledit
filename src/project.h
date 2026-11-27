@@ -169,8 +169,12 @@ typedef struct
 {
     int kind, softness, reverse;
 } re_wipe;
-#define RE_WIPES 8
+#define RE_WIPES 13
+#define RE_WIPE_PUSH 8 /* (from here: moves.c's: Push, Slide in, Zoom in, Dip to black, Dip to white) */
+#define RE_MOVES 5
 extern const char *const re_wipes[RE_WIPES];
+extern const char *const re_moves[RE_MOVES]; /* (as saved: reeledit_move) */
+void re_moves_register(void);
 void re_wipe_none(re_wipe *w);
 int re_project_wipe(re_project *p, int mix, re_wipe *w);
 int re_project_set_wipe(re_project *p, int mix, const re_wipe *w);

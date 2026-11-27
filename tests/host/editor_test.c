@@ -2402,6 +2402,24 @@ static int script(int *b, int mask)
         re_project_wipe(re_test_project(), 1, &w);
         CHECK(w.kind == 5 && w.reverse, "Inspector: Direction: %d", w.reverse);
         shot("40-wipe");
+        mark = menus;
+        next(4054);
+        return in_row(b, 0, 300, 0x400); /* Transition again */
+    }
+    case 4054:
+        CHECK(menus == mark + 1, "Inspector: Transition gave no menu the second time");
+        next(4055);
+        b[0] = RE_WIPE_PUSH; b[1] = -1; /* Push */
+        return 9;
+    case 4055: {
+        if (nulls)
+            return 0;
+        re_wipe w;
+        re_item m;
+        re_project_wipe(re_test_project(), 1, &w);
+        re_project_item(re_test_project(), 1, &m);
+        CHECK(w.kind == RE_WIPE_PUSH && !strcmp(m.name, "Push"), "Inspector: Transition > Push: %d, \"%s\"", w.kind,
+              m.name);
         next(146);
         return click_tl(b, 40, 0, 2); /* Menu over the dissolve */
     }

@@ -866,7 +866,7 @@ static int value_at(const control *k, int wx)
 
 static void open_menu(int which, int x, int y)
 {
-    static MENU(RE_FILLS) m; /* (the longest: RE_FILLS 9; RE_LOOKS, RE_WIPES 8; RE_PLACES, RE_MOTIONS 7) */
+    static MENU(RE_WIPES) m; /* (the longest: RE_WIPES 13; RE_FILLS 9; RE_LOOKS 8; RE_PLACES, RE_MOTIONS 7) */
     re_colour col;
     re_overlay o;
     re_motion mo;

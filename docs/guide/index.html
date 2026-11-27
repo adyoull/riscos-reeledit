@@ -407,6 +407,16 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <li><b>Softness</b> blurs the edge of the shape. At 0% the edge is sharp; turn it up for a gentler change.</li>
 <li><b>Direction</b> runs the wipe the other way round: a circle that closes in instead of opening out, or a wipe from the right.</li>
 </ul>
+<p>The same menu has transitions that move:</p>
+<table>
+<tr><th>Transition</th><th>What happens</th></tr>
+<tr><td>Push</td><td>The next clip comes in from the right and pushes the last one out to the left.</td></tr>
+<tr><td>Slide in</td><td>The next clip slides in from the right over the last one, which stays still.</td></tr>
+<tr><td>Zoom in</td><td>The next clip grows from a dot in the middle until it fills the frame.</td></tr>
+<tr><td>Dip to black</td><td>The last clip fades to black, then the next fades up from black.</td></tr>
+<tr><td>Dip to white</td><td>The same through white: good for a flashback or a camera flash.</td></tr>
+</table>
+<p><b>Direction</b> makes a push or slide come from the left instead.</p>
 <p>Choose <b>Dissolve</b> from the menu to go back to a plain dissolve. To change how long a wipe takes, drag its ends on the Timeline as you would a dissolve's.</p>
 <div class="box tech"><b class="label">TECHNICAL STUFF</b>A wipe is the dissolve's luma transition given one of MLT's standard wipe shapes by name (<code>%luma01.pgm</code> and so on, as Shotcut names them). MLT draws the shape itself, so there are no extra files.</div>
 
