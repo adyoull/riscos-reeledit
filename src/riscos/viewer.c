@@ -241,6 +241,19 @@ static void window_state(int w, int *block)
     ro_swi(Wimp_GetWindowState, &r);
 }
 
+static void set_caret(int w);
+
+/* The picture back in the Viewer (from full screen) */
+void app_viewer_display(void)
+{
+    if (!V.win)
+        return;
+    re_display_place(V.win, V.pic);
+    set_caret(V.win);
+    if (A.e)
+        re_engine_refresh(A.e);
+}
+
 int app_picture_box(ro_box *box)
 {
     int st[9];
@@ -416,7 +429,8 @@ static void layout(int vw, int vh)
         x += tools[i].w + GAP + tools[i].gap_after;
     }
     resize_icon(I_SAVE, vw - GAP - W_TOOL, y0, vw - GAP, y1);
-    re_display_place(V.win, V.pic);
+    if (!fs_on())
+        re_display_place(V.win, V.pic);
 }
 
 static void update_title(void)
@@ -838,7 +852,9 @@ static void engine_open_on(mlt_producer prod)
                 re_engine_width(A.e), re_engine_height(A.e));
     V.log_cs = ro_now_cs();
     memset(&V.log_st, 0, sizeof(V.log_st));
-    if (V.win) /* (re_display_close forgot the window: an undo, or a clip into an emptied project) */
+    if (V.win && fs_on()) /* (re_display_close forgot the window: an undo, or a clip into an emptied project) */
+        fs_place();
+    else if (V.win)
         re_display_place(V.win, V.pic);
 }
 
@@ -1063,6 +1079,7 @@ static int close_editor(void)
             return 0;
     }
     measure_cancel();
+    fs_close();
     engine_close();
     if (V.src_prod)
         mlt_producer_close(V.src_prod);
@@ -1591,15 +1608,17 @@ static void shape_choose(int i)
         shape_set(i ? re_shapes[i - 1].w : 0, i ? re_shapes[i - 1].h : 0);
 }
 
-static MENU(10) m_view = {"View", 7, 2, 7, 0, 520, 44, 0,
+static MENU(11) m_view = {"View", 7, 2, 7, 0, 520, 44, 0,
                          {{0, -1, IT("Zoom the Timeline in       +")}, {0, -1, IT("Zoom the Timeline out      -")},
                           {2, -1, IT("The whole project     \x8bZ")}, {0, -1, IT("Attach the Timeline")},
                           {0, -1, IT("Snapping                   N")}, {0, 0, IT("Viewer size")},
                           {2, -1, IT("Clips...                  ^B")}, {0, -1, IT("Use proxies")},
-                          {0, -1, IT("Inspector                 ^I")}, {0x80, 0, IT("Project shape")}}};
-static MENU(6) m_main = {"ReelEdit", 7, 2, 7, 0, 340, 44, 0,
+                          {0, -1, IT("Inspector                 ^I")}, {0, 0, IT("Project shape")},
+                          {0x80, -1, IT("Full screen             F11")}}};
+static MENU(7) m_main = {"ReelEdit", 7, 2, 7, 0, 340, 44, 0,
                          {{0, 0, IT("File")}, {0, 0, IT("Edit")}, {0, 0, IT("Play")}, {0, 0, IT("View")},
-                          {0, -1, IT("Video information...")}, {0x80, -1, IT("User guide      F1")}}};
+                          {0, -1, IT("Video information...")}, {0, -1, IT("User guide      F1")},
+                          {0x80, -1, IT("Keys and mouse...")}}};
 static MENU(4) m_bar = {"ReelEdit", 7, 2, 7, 0, 220, 44, 0,
                         {{0, -1, IT("Info")}, {0, -1, IT("User guide")}, {0, -1, IT("Logging")}, {0x80, -1, IT("Quit")}}};
 static int menu_is; /* 0 none, 1 the icon bar's, 2 the editor's, 3 the Timeline's context menu (effects.c), 4 overlays.c's,
@@ -1897,6 +1916,8 @@ static void menu_select(int *b)
             px_toggle();
         } else if (b[1] == 9 && b[2] >= 0) {
             shape_choose(b[2]);
+        } else if (b[1] == 10) {
+            fs_open();
         }
         break;
     case 4: /* Video information */
@@ -1905,10 +1926,13 @@ static void menu_select(int *b)
     case 5: /* User guide */
         gd_open();
         break;
+    case 6: /* Keys and mouse */
+        info_open_keys();
+        break;
     }
     /* Adjust: the menu stays open */
     r.r[1] = (intptr_t) p;
-    if (!ro_swi(Wimp_GetPointerInfo, &r) && (p[2] & 1) && A.proj && b[0] >= 0 && b[0] != 4 && b[0] != 5 && !(b[0] == 0 && b[1] >= 0))
+    if (!ro_swi(Wimp_GetPointerInfo, &r) && (p[2] & 1) && A.proj && b[0] >= 0 && b[0] < 4 && !(b[0] == 0 && b[1] >= 0))
         app_menu(menu_x, menu_y);
 }
 
@@ -1946,6 +1970,7 @@ int app_key(int k)
         return 1;
     case 0x18C: app_seek(pos - 1); return 1;      /* Left */
     case 0x18D: app_seek(pos + 1); return 1;      /* Right */
+    case 0x1CB: fs_open(); return 1;              /* F11: full screen (fullscreen.c) */
     case 0x19C: app_seek(pos - fps1); return 1;   /* Shift-Left */
     case 0x19D: app_seek(pos + fps1); return 1;   /* Shift-Right */
     case 0x1E: app_seek(0); return 1;             /* Home */
@@ -2020,6 +2045,10 @@ static void key(int *b)
         in_key(b);
         return;
     }
+    if (fs_window() && b[0] == fs_window()) {
+        fs_key(b);
+        return;
+    }
     if ((b[0] == V.win || b[0] == tl_window()) && app_key(b[6]))
         return;
     r.r[0] = b[6];
@@ -2039,6 +2068,10 @@ static void redraw(int *b)
         info_redraw(b);
         return;
     }
+    if (fs_window() && b[0] == fs_window()) {
+        fs_redraw(b);
+        return;
+    }
     if (cl_window() && b[0] == cl_window()) {
         cl_redraw(b);
         return;
@@ -2056,6 +2089,10 @@ static void redraw(int *b)
 static void click(int *b)
 {
     int buttons = b[2], w = b[3], i = b[4];
+    if (fs_window() && w == fs_window()) {
+        fs_click(b);
+        return;
+    }
     if (w == -2) { /* the icon bar */
         if (buttons & 2) {
             _kernel_swi_regs r;

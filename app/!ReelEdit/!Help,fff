@@ -229,7 +229,8 @@ Keys (with the Viewer or the Timeline in front, clicked on):
   Ctrl-R       render previews (the bar under the ruler: red, amber, green)
   Ctrl-E       export
   F3           save
-  F1           the User Guide
+  F1           the User Guide (the menu's Keys and mouse... lists the keys)
+  F11          full screen (Escape, F11 or a click: back)
   Ctrl-I       the Inspector
   Escape       stop
 

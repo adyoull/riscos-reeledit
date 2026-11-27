@@ -663,6 +663,11 @@ void re_display_mode_changed(void)
     table.made = 0;
 }
 
+int re_display_window(void)
+{
+    return D.window;
+}
+
 void re_display_place(int window, ro_box pic)
 {
     /* (a new place for the picture, the Viewer resized: the overlay, a

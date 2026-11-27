@@ -17,6 +17,7 @@ void re_display_mode_changed(void);
 
 /* The window and its picture area (work area coordinates, OS units). */
 void re_display_place(int window, ro_box pic);
+int re_display_window(void); /* (the window it's in: the Viewer, or full screen) */
 
 /* A new picture. overlay_ok: playing, so it may go through the overlay
    (paused, the editor draws it in the window, where menus and windows can

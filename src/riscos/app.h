@@ -353,6 +353,17 @@ int fm_line(const char *font, int px, const char *line, uint8_t **mask, int *wid
 
 /* ---- info.c ---- */
 void info_open(void);          /* Video information: the selected clip (or the one at the playhead), the project */
+void info_open_keys(void);     /* the same window: the keys and mouse actions */
+/* fullscreen.c: the picture over the whole screen (View > Full screen, F11; Escape, F11 or a click: back) */
+int fs_window(void);
+int fs_on(void);
+void fs_open(void);
+void fs_close(void);
+void fs_place(void); /* (the picture placed in it again: the display forgot it) */
+void fs_redraw(int *b);
+void fs_click(int *b);
+void fs_key(int *b);
+void app_viewer_display(void); /* (viewer.c: the picture back in the Viewer) */
 void info_edited(void);        /* (made again if it's open) */
 void info_close(void);
 int info_window(void);

@@ -76,6 +76,7 @@ static int thumb_plots; /* (the Timeline's thumbnails plotted) */
 
 int reeledit_main(int argc, char **argv);
 int re_test_position(void);
+int re_display_window(void);
 double re_test_speed(void);
 int re_test_open(void);
 re_project *re_test_project(void);
@@ -135,6 +136,7 @@ static char typed_path[300], dragged_path[300], frame_path[300];
 #define TITLEW 0x1500 /* (the Title window: drawn by the Wimp) */
 #define EXPW   0x1600 /* (the Export window: drawn by the Wimp) */
 #define CLIPW  0x1700 /* (the Clips window) */
+#define FULLW  0x1800 /* (the full screen window) */
 #define COVER  0x2000
 #define FILER  0x3000 /* a directory display */
 #define TASK   0x4321
@@ -149,12 +151,12 @@ typedef struct
 {
     int open, box[4], scroll_x, behind, redraw, extent_w;
 } fwin;
-static fwin W[8]; /* VIEWER, TL, INSPW, INFO, SAVEB, TITLEW, EXPW, CLIPW */
+static fwin W[9]; /* VIEWER, TL, INSPW, INFO, SAVEB, TITLEW, EXPW, CLIPW, FULLW */
 static int windows_made;
 static fwin *win(int h)
 {
     int i = (h - VIEWER) / 0x100;
-    return h >= VIEWER && i < 8 && (h - VIEWER) % 0x100 == 0 ? &W[i] : NULL;
+    return h >= VIEWER && i < 9 && (h - VIEWER) % 0x100 == 0 ? &W[i] : NULL;
 }
 
 static unsigned fake_cs = 1000;
@@ -462,8 +464,8 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
     case 0x57288: r->r[0] = ssb_added; r->r[1] = ssb_heard(); break;
     case 0x400C0: r->r[0] = 380; r->r[1] = TASK; break;
     case 0x400C1:                                                   /* CreateWindow */
-        if (windows_made >= 8)
-            fail_quit("more than eight windows made");
+        if (windows_made >= 9)
+            fail_quit("more than nine windows made");
         scr_create_window(windows_made, (const void *) r->r[1]);
         r->r[0] = VIEWER + 0x100 * windows_made++;
         break;
@@ -501,7 +503,7 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
         last_mask = (int) r->r[0];
         if (++polls > 40000)
             fail_quit("too many polls: the script is stuck");
-        for (int i = 0; i < 8; i++)
+        for (int i = 0; i < 9; i++)
             if (W[i].redraw && W[i].open && i != 4 && i != 5 && i != 6) { /* (the save box is drawn by the Wimp) */
                 W[i].redraw = 0;
                 b[0] = VIEWER + 0x100 * i;
@@ -2968,6 +2970,25 @@ static int script(int *b, int mask)
                   strstr(all_text, "AAC"),
               "Video information: \"%.300s\"", all_text);
         shot("08-video-information");
+        all_text[0] = 0;
+        next(5160);
+        b[0] = 6; b[1] = -1; /* Keys and mouse... */
+        return 9;
+    case 5160:
+        if (W[3].redraw)
+            return nulls ? 0 : 1;
+        CHECK(windows_made == 4 && W[3].open && strstr(all_text, "play, stop") && strstr(all_text, "Ctrl: slip")
+                  && !strstr(all_text, "H.264"),
+              "Keys and mouse: \"%.300s\"", all_text);
+        all_text[0] = 0;
+        next(5161);
+        b[0] = 4; b[1] = -1; /* Video information again */
+        return 9;
+    case 5161:
+        if (W[3].redraw)
+            return nulls ? 0 : 1;
+        CHECK(strstr(all_text, "H.264") && !strstr(all_text, "play, stop"), "Video information after the keys: \"%.300s\"",
+              all_text);
         next(67);
         b[0] = 3; b[1] = 3; b[2] = -1; /* View > Attach the Timeline: off */
         return 9;
@@ -3495,9 +3516,9 @@ static int script(int *b, int mask)
             return 0;
         CHECK(strncmp(re_test_title(), "Source: ", 8) != 0, "Escape: the Viewer's title \"%s\"", re_test_title());
         shot("30-inserted");
-        next(319);
-        b[0] = W[7].box[0] + 100; b[1] = W[7].box[3] - 56 - 20; b[2] = 0x40; b[3] = CLIPW; b[4] = -1; /* a drag */
-        return 6;
+        /* ---- full screen: F11; Space plays in it; Escape: the Viewer again ---- */
+        next(5165);
+        return key_to(b, TL, 0x1CB); /* F11 */
     case 319:
         /* dropped on the Timeline's V1, at frame 0 */
         ptr[0] = W[1].box[0] - W[1].scroll_x + 16; ptr[1] = W[1].box[3] - TL_V1_TOP - 48; ptr[3] = TL; ptr[4] = -1;
@@ -4309,6 +4330,31 @@ static int script(int *b, int mask)
         next(5050);
         return key_to(b, TL, 0x18D);
     }
+    case 5165:
+        if (nulls)
+            return 0;
+        CHECK(W[8].open && re_display_window() == FULLW && W[8].box[0] == 0 && W[8].box[1] == 0 && W[8].box[2] == 3840
+                  && W[8].box[3] == 2160,
+              "F11: full screen open %d, the picture in &%X, at %d,%d to %d,%d", W[8].open, re_display_window(),
+              W[8].box[0], W[8].box[1], W[8].box[2], W[8].box[3]);
+        sl_in = re_test_position(); /* (mark is 320's) */
+        next(5166);
+        return key_to(b, FULLW, ' ');
+    case 5166:
+        if (re_test_position() < sl_in + 10 && fake_cs - phase_cs < 300)
+            return 0;
+        CHECK(re_test_position() >= sl_in + 10 && W[8].open, "full screen: Space played: %d from %d",
+              re_test_position(), sl_in);
+        next(5167);
+        return key_to(b, FULLW, 27); /* Escape */
+    case 5167:
+        if (nulls)
+            return 0;
+        CHECK(!W[8].open && re_display_window() == VIEWER, "Escape: full screen still open %d, the picture in &%X",
+              W[8].open, re_display_window());
+        next(319);
+        b[0] = W[7].box[0] + 100; b[1] = W[7].box[3] - 56 - 20; b[2] = 0x40; b[3] = CLIPW; b[4] = -1; /* a drag */
+        return 6;
     /* ---- markers: M at the playhead ("Marker 1"); another a second on; [ and ] go to them; Play >
        Marker's name renames the one there; drawn on the ruler with its name; F8 undoes the name; M on one
        takes it away ---- */

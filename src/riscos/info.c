@@ -2,6 +2,8 @@
  * selected clip (or the one at the playhead) and of the project, as
  * labels and values, drawn with the desktop font. Made again each time
  * it's opened, and when the project changes while it's open.
+ * The same window lists the keys and mouse actions (info_open_keys: the
+ * main menu's Keys and mouse...).
  *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
@@ -13,11 +15,12 @@
 #define Wimp_TextOp 0x400F9
 #define LINE_H 44
 #define LABEL_W 300
+#define MAX_SEEN 1200 /* (the most of it shown at once, OS units) */
 #define WIDTH 1700 /* (the Video line: codec, size, rate, format, colours) */
 
 static struct
 {
-    int win, lines;
+    int win, lines, keys;
     char text[4096];
     char title[64];
 } I;
@@ -66,11 +69,51 @@ static int create(void)
     return 0;
 }
 
-/* The text: the clip's, then the project's */
+static const char KEYS[] = "Space\tplay, stop\n"
+                          "J  K  L\tplay backwards, stop, forwards (again: faster)\n"
+                          "Left  Right\ta frame back, on (Shift: a second)\n"
+                          "Up  Down\tthe cut before, after\n"
+                          "Home  Copy\tthe start, the end\n"
+                          "S\tsplit at the playhead\n"
+                          "Q  W\ttrim the clip's start, end to the playhead\n"
+                          "E\troll the nearest cut to the playhead\n"
+                          "D\ta dissolve at the nearest cut\n"
+                          "F\ta freeze frame\n"
+                          "I  O\tmark in, out (Shift: go to them)\n"
+                          "Return\tplay from in to out\n"
+                          "'  ;\textract, lift the marked part\n"
+                          "M\ta marker (on one: take it away)\n"
+                          "[  ]\tthe marker before, after\n"
+                          "T\ta new title\n"
+                          "Delete\tdelete the selection (Shift: leave a gap)\n"
+                          "Ctrl-X  C  V\tcut, copy, paste\n"
+                          "F8  F9\tundo, redo\n"
+                          "N\tsnapping on, off\n"
+                          "+  -  Shift-Z\tzoom the Timeline in, out, to fit\n"
+                          "Ctrl-B\tthe Clips window\n"
+                          "Ctrl-I\tthe Inspector\n"
+                          "Ctrl-R\trender previews\n"
+                          "Ctrl-E\texport\n"
+                          "F3\tsave\n"
+                          "F1\tthe User Guide\n"
+                          "Escape\tstop\n"
+                          "\t\n"
+                          "Drag an edge\ttrim (Ctrl: roll the cut)\n"
+                          "Drag a middle\tmove (Ctrl: slip, Shift: slide)\n"
+                          "Menu on a clip\tfades, sound, speed, dissolves\n"
+                          "Ctrl and wheel\tzoom the Timeline\n";
+
+/* The text: the clip's, then the project's (or the keys) */
 static void fill(void)
 {
     int n = 0, item = A.sel;
     I.text[0] = 0;
+    if (I.keys) {
+        snprintf(I.text, sizeof(I.text), "%s", KEYS);
+        for (const char *c = I.text; *c; c++)
+            I.lines += *c == '\n';
+        return;
+    }
     if (!A.proj)
         return;
     if (item < 0)
@@ -89,12 +132,31 @@ static void fill(void)
             I.lines++;
 }
 
+static void open_now(void);
+
 void info_open(void)
+{
+    if (!I.win && create() < 0)
+        return;
+    I.keys = 0;
+    snprintf(I.title, sizeof(I.title), "Video information");
+    open_now();
+}
+
+void info_open_keys(void)
+{
+    if (!I.win && create() < 0)
+        return;
+    I.keys = 1;
+    snprintf(I.title, sizeof(I.title), "Keys and mouse");
+    open_now();
+}
+
+static void open_now(void)
 {
     _kernel_swi_regs r;
     int st[9];
-    if (!I.win && create() < 0)
-        return;
+    I.lines = 0;
     fill();
     int h = I.lines * LINE_H + 24;
     int ext[4] = {0, -h, WIDTH, 0};
@@ -104,15 +166,19 @@ void info_open(void)
     st[0] = I.win;
     r.r[1] = (intptr_t) st;
     ro_swi(Wimp_GetWindowState, &r);
+    int seen = h < MAX_SEEN ? h : MAX_SEEN; /* (a long list scrolls) */
     if (!(st[8] & (1 << 16))) { /* not open: in the middle of the screen */
-        st[1] = 400; st[3] = 400 + WIDTH; st[4] = 900; st[2] = 900 - h;
+        st[1] = 400; st[3] = 400 + WIDTH; st[2] = 900 - seen < 200 ? 200 : 900 - seen;
+        st[4] = st[2] + seen;
     } else {
-        st[2] = st[4] - h;
+        st[2] = st[4] - seen;
     }
     st[5] = 0; st[6] = 0; st[7] = -1;
     r.r[1] = (intptr_t) st;
     ro_swi(Wimp_OpenWindow, &r);
     r.r[0] = I.win; r.r[1] = 0; r.r[2] = -h; r.r[3] = WIDTH; r.r[4] = 0;
+    ro_swi(Wimp_ForceRedraw, &r);
+    r.r[0] = I.win; r.r[1] = 0x4B534154; r.r[2] = 3; /* (its title, which may have changed: "TASK", 3) */
     ro_swi(Wimp_ForceRedraw, &r);
 }
 
@@ -124,7 +190,7 @@ void info_edited(void)
         return;
     st[0] = I.win;
     r.r[1] = (intptr_t) st;
-    if (!ro_swi(Wimp_GetWindowState, &r) && (st[8] & (1 << 16)))
+    if (!I.keys && !ro_swi(Wimp_GetWindowState, &r) && (st[8] & (1 << 16)))
         info_open();
 }
 
