@@ -3093,6 +3093,55 @@ static void subtitles(const char *a)
     remove("subs-test.vtt");
 }
 
+/* ---- the project's shape (shape.c): chosen before the first clip (its
+   size, the clip's rate), changed later (the size, not the rate), the
+   picture fitted with black around it; saved; the first clip's again only
+   while empty ---- */
+static void shapes(const char *a, const char *ramp, const char *out)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    int w, h;
+    CHECK(re_project_set_shape(p, 1080, 1920) == 1 && re_project_set_shape(p, 0, 0) == 1
+              && re_project_set_shape(p, 1080, 1920) == 1,
+          "shapes: chosen while empty");
+    re_project_add(p, a, -1);
+    double fps = re_project_fps(p);
+    re_project *q = re_project_new();
+    re_project_add(q, a, -1);
+    double clip_fps = re_project_fps(q);
+    re_project_close(q);
+    CHECK(re_project_shape(p, &w, &h) == 2 && w == 1080 && h == 1920 && fabs(fps - clip_fps) < 1e-6
+              && re_project_profile(p)->display_aspect_num == 9 && re_project_profile(p)->display_aspect_den == 16,
+          "shapes: vertical chosen first: %dx%d at %g fps (the clip's %g)", w, h, fps, clip_fps);
+    CHECK(re_project_set_shape(p, 0, 0) == 0, "shapes: the first clip's again with clips in it");
+    re_project_add(p, ramp, -1);
+    unsigned was = re_project_modified(p);
+    CHECK(re_project_set_shape(p, 720, 1280) == 1 && re_project_shape(p, &w, &h) == 3 && w == 720 && h == 1280
+              && re_project_modified(p) && fabs(re_project_fps(p) - fps) < 1e-6
+              && re_project_set_shape(p, 720, 1280) == 0,
+          "shapes: changed later: %dx%d", w, h);
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    re_item it;
+    re_project_item(p, 1, &it);
+    uint8_t *rgba = NULL;
+    int gw = 0, gh = 0;
+    re_engine_grab(e, it.start + 2, 0, 0, &rgba, &gw, &gh);
+    int top = rgba && gw == 720 ? rgba[(40 * 720 + 360) * 4 + 1] : -1;
+    int mid = rgba && gw == 720 ? rgba[(640 * 720 + 360) * 4 + 1] : -1;
+    CHECK(gw == 720 && gh == 1280 && top >= 0 && top < 20 && mid > 60,
+          "shapes: the picture fitted, black above: %dx%d, top %d, middle %d", gw, gh, top, mid);
+    free(rgba);
+    re_engine_close(e);
+    CHECK(!re_project_save(p, out) && count(out, "width=\"720\"") >= 1 && count(out, "height=\"1280\"") >= 1,
+          "shapes: saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_shape(p, &w, &h) == 3 && w == 720 && h == 1280, "shapes: opened: %dx%d", p ? w : 0,
+          p ? h : 0);
+    re_project_close(p);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4526,6 +4575,7 @@ int main(int argc, char **argv)
     framing(a, argv[13], out);
     cube_luts(a, argv[13], out);
     subtitles(a);
+    shapes(a, argv[13], out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

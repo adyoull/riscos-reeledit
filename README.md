@@ -34,6 +34,8 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **Project shapes**: vertical (9:16), square, 4:5, 4:3 or 16:9, from
+  View > Project shape.
 - **Subtitles**: an .srt or .vtt file dragged on to the Timeline becomes
   titles, each at its time.
 - **Colour LUTs**: a .cube file dragged on to a clip gives it that look,

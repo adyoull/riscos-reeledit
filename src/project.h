@@ -28,6 +28,19 @@ mlt_producer re_project_producer(re_project *p);
 mlt_profile re_project_profile(re_project *p);
 
 int re_project_length(re_project *p);   /* frames */
+/* The project's shape (shape.c): one of re_shapes, or (w, h 0) the first
+   clip's (only while there are no clips). Before the first clip: it gives
+   the rate, this the size; after: the size changes, not the rate. 1
+   changed, 0 not. Its shape now: an index into re_shapes, or -1 (another). */
+typedef struct
+{
+    const char *name;
+    int w, h;
+} re_shape;
+#define RE_SHAPES 7
+extern const re_shape re_shapes[RE_SHAPES];
+int re_project_set_shape(re_project *p, int w, int h);
+int re_project_shape(re_project *p, int *w, int *h);
 double re_project_fps(re_project *p);
 int re_project_modified(re_project *p); /* changed since made, opened or saved */
 void re_project_set_modified(re_project *p); /* (a copy recovered: still to be saved) */

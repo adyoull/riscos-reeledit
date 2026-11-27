@@ -251,6 +251,7 @@ mlt_producer rp_open_clip(re_project *p, const char *file)
     mlt_producer clip = mlt_factory_producer(p->profile, NULL, file);
     if (clip && !p->tractor && !p->profile->is_explicit) {
         mlt_profile_from_producer(p->profile, clip);
+        rp_apply_shape(p); /* (a shape chosen: its size, the clip's rate) */
         p->profile->is_explicit = 1;
         mlt_producer_close(clip);
         clip = mlt_factory_producer(p->profile, NULL, file);

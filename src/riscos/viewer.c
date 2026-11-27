@@ -488,6 +488,20 @@ static int screen_w(void)
     return (mode_var(11) + 1) << mode_var(4);
 }
 
+/* The screen's height (OS units) */
+static int screen_h(void)
+{
+    return (mode_var(12) + 1) << mode_var(5);
+}
+
+/* The Viewer's picture height for a width: the project's shape, at most 45% of the screen's height (a vertical
+   project's picture is then narrower than the window: black at its sides) */
+static int picture_h(int pw, double aspect)
+{
+    int ph = (int) (pw * aspect), most = screen_h() * 45 / 100;
+    return most > 200 && ph > most ? most : ph;
+}
+
 int app_screen_w(void)
 {
     return screen_w();
@@ -953,7 +967,7 @@ static void open_editor(void)
     int sw = (mode_var(11) + 1) << xeig, sh = (mode_var(12) + 1) << yeig;
     mlt_profile pr = re_project_profile(A.proj);
     double aspect = re_project_producer(A.proj) && pr->width > 0 ? (double) pr->height / pr->width : 9.0 / 16;
-    int pw = sw * SHARE[V.viewer_size >= 0 && V.viewer_size < 3 ? V.viewer_size : 1] / 100, ph = (int) (pw * aspect);
+    int pw = sw * SHARE[V.viewer_size >= 0 && V.viewer_size < 3 ? V.viewer_size : 1] / 100, ph = picture_h(pw, aspect);
     if (pw < MIN_W)
         pw = MIN_W;
     int th = 48 + 96 + 16 + 40 + 40; /* the Timeline, its title and scroll bar */
@@ -1457,12 +1471,71 @@ static MENU(P_N) m_play = {"Play", 7, 2, 7, 0, 420, 44, 0,
                           {0x80, 0, IT("Marker's name")}}};
 static MENU(3) m_viewer_size = {"Viewer size", 7, 2, 7, 0, 200, 44, 0,
                                 {{0, -1, IT("Small")}, {0, -1, IT("Medium")}, {0x80, -1, IT("Large")}}};
-static MENU(9) m_view = {"View", 7, 2, 7, 0, 520, 44, 0,
+/* View > Project shape: the first clip's, then re_shapes */
+static MENU(RE_SHAPES + 1) m_shape;
+static void shape_menu(void)
+{
+    static int made;
+    if (!made) {
+        made = 1;
+        memcpy(m_shape.title, "Project shape", 12);
+        m_shape.tfg = 7, m_shape.tbg = 2, m_shape.wfg = 7, m_shape.wbg = 0, m_shape.w = 560, m_shape.h = 44;
+        for (int i = 0; i <= RE_SHAPES; i++) {
+            m_shape.item[i].flags = (i == 0 ? 2 : 0) | (i == RE_SHAPES ? 0x80 : 0);
+            m_shape.item[i].sub = -1;
+            m_shape.item[i].iflags = ITEM_FLAGS;
+            m_shape.item[i].text = i ? re_shapes[i - 1].name : "As the first clip";
+            m_shape.item[i].valid = (const char *) -1;
+            m_shape.item[i].len = 40;
+        }
+    }
+    int w, h, now = A.proj ? re_project_shape(A.proj, &w, &h) : -1;
+    int empty = !A.proj || !re_project_producer(A.proj);
+    for (int i = 0; i <= RE_SHAPES; i++)
+        menu_tick(&m_shape.item[i].flags, i ? now == i - 1 : now < 0 && empty);
+    menu_shade(&m_shape.item[0].iflags, !empty);
+}
+
+static void viewer_size(int size);
+
+/* A shape chosen (w, h; 0, 0: the first clip's): the project's size (and,
+   with clips, everything shown again at it) */
+static void shape_set(int w, int h)
+{
+    if (!A.proj)
+        return;
+    int pos = app_position(), has = re_project_producer(A.proj) != NULL;
+    if (has) {
+        app_set_speed(0);
+        engine_close(); /* (made again at the new size) */
+    }
+    int done = re_project_set_shape(A.proj, w, h);
+    app_log("project shape: %dx%d (%s)", w, h, done ? "changed" : "as it was");
+    if (has) {
+        int size = V.viewer_size; /* (the Viewer the new shape) */
+        V.viewer_size = -1;
+        viewer_size(size);
+        app_edited();
+        app_seek(pos);
+    }
+}
+
+#ifdef RE_TEST
+void re_test_shape(int w, int h) { shape_set(w, h); }
+#endif
+
+static void shape_choose(int i)
+{
+    if (i >= 0 && i <= RE_SHAPES)
+        shape_set(i ? re_shapes[i - 1].w : 0, i ? re_shapes[i - 1].h : 0);
+}
+
+static MENU(10) m_view = {"View", 7, 2, 7, 0, 520, 44, 0,
                          {{0, -1, IT("Zoom the Timeline in       +")}, {0, -1, IT("Zoom the Timeline out      -")},
                           {2, -1, IT("The whole project     \x8bZ")}, {0, -1, IT("Attach the Timeline")},
                           {0, -1, IT("Snapping                   N")}, {0, 0, IT("Viewer size")},
                           {2, -1, IT("Clips...                  ^B")}, {0, -1, IT("Use proxies")},
-                          {0x80, -1, IT("Inspector                 ^I")}}};
+                          {0, -1, IT("Inspector                 ^I")}, {0x80, 0, IT("Project shape")}}};
 static MENU(6) m_main = {"ReelEdit", 7, 2, 7, 0, 340, 44, 0,
                          {{0, 0, IT("File")}, {0, 0, IT("Edit")}, {0, 0, IT("Play")}, {0, 0, IT("View")},
                           {0, -1, IT("Video information...")}, {0x80, -1, IT("User guide      F1")}}};
@@ -1485,7 +1558,7 @@ static void viewer_size(int size)
     mlt_profile pr = A.proj ? re_project_profile(A.proj) : NULL;
     double aspect = A.proj && re_project_producer(A.proj) && pr->width > 0 ? (double) pr->height / pr->width
                                                                           : 9.0 / 16;
-    int pw = screen_w() * SHARE[size] / 100, ph = (int) (pw * aspect);
+    int pw = screen_w() * SHARE[size] / 100, ph = picture_h(pw, aspect);
     if (pw < MIN_W)
         pw = MIN_W;
     int mid = (st[1] + st[3]) / 2;
@@ -1559,6 +1632,8 @@ void app_menu(int x, int y)
     menu_tick(&m_view.item[7].flags, px_on());
     menu_tick(&m_view.item[8].flags, in_is_open());
     m_view.item[5].sub = (intptr_t) &m_viewer_size;
+    shape_menu();
+    m_view.item[9].sub = (intptr_t) &m_shape;
     for (int i = 0; i < 3; i++)
         menu_tick(&m_viewer_size.item[i].flags, i == V.viewer_size);
     for (int i = 0; i < 3; i++)
@@ -1741,6 +1816,8 @@ static void menu_select(int *b)
             in_toggle();
         } else if (b[1] == 7) {
             px_toggle();
+        } else if (b[1] == 9 && b[2] >= 0) {
+            shape_choose(b[2]);
         }
         break;
     case 4: /* Video information */

@@ -89,6 +89,7 @@ void re_test_crash(void);
 #define AUTOSAVE "<Choices$Write>.ReelEdit.Autosave" /* (the RISC OS name, as a file here) */
 char *re_test_savebox_name(void);
 char *re_test_title_line(int n);
+void re_test_shape(int w, int h);
 void re_test_title_settings(int *anim, int *place, char *preset, int size);
 char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
@@ -4495,8 +4496,30 @@ static int script(int *b, int mask)
         if (nulls)
             return 0;
         CHECK(re_project_overlays(re_test_project()) == mark, "F8: the subtitles not undone in one");
+        mark = re_project_profile(re_test_project())->width;
+        mark2_reports = re_project_profile(re_test_project())->height;
+        next(5121);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    case 5121:
+        next(5122);
+        b[0] = 3; b[1] = 9; b[2] = 4; b[3] = -1; /* View > Project shape > Vertical 9:16, 720x1280 */
+        return 9;
+    case 5122: {
+        if (nulls)
+            return 0;
+        mlt_profile pr = re_project_profile(re_test_project());
+        pic_box pb;
+        app_picture_box(&pb);
+        int vw = pb.x1 - pb.x0, vh = pb.y1 - pb.y0, sh = 1080 * 2; /* (the fake screen: 1920x1080, eigen 1) */
+        CHECK(pr->width == 720 && pr->height == 1280 && vh > vw && W[0].box[3] - W[0].box[1] < sh * 3 / 4,
+              "View > Project shape: %dx%d, the picture %dx%d, the Viewer %d high", pr->width, pr->height, vw, vh,
+              W[0].box[3] - W[0].box[1]);
+        shot("38-vertical");
+        re_test_shape(mark, mark2_reports); /* (as it was) */
         next(270);
         return key_to(b, TL, 0x18D);
+    }
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
         if (nulls)
             return 0;
