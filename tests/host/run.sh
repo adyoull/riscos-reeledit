@@ -35,6 +35,7 @@ mk -f lavfi -i testsrc=s=320x180:r=25:d=600 -f lavfi -i sine=d=600 -c:v mpeg2vid
   -c:a ac3 -b:a 64k "$O/long-cues.mkv"
 ffmpeg -v error -y -i "$O/long-cues.mkv" -c copy -f matroska - > "$O/long-nocues.mkv"
 python3 "$HERE/mkv_nocues.py" "$O/long-cues.mkv" "$O/long-void.mkv" || bad=1 # (no Cues, the Duration kept)
+{ cat "$O/long-void.mkv"; head -c "$(stat -c %s "$O/long-void.mkv")" /dev/zero; } > "$O/long-tail.mkv" # (as much again of nothing)
 mk -f lavfi -i color=c=blue:s=320x180:r=25:d=3 -c:v libx264 -qp 0 -bf 0 -pix_fmt yuv420p "$O/b.mp4"
 mk -f lavfi -i color=c=gray:s=320x180:r=25:d=3 -vf "geq=lum='16+2*N':cb=128:cr=128" \
   -c:v libx264 -qp 0 -bf 0 -g 25 -pix_fmt yuv420p "$O/numbered.mp4"

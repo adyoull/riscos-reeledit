@@ -33,6 +33,7 @@ the RISC OS behaviour is an option, off by default.
 | 0022 avformat: the application's idle decoders closed | `mlt_avformat_prefer_release(name)`: every holder of that preferred decoder not decoding now closes it, as an idle one handed over does (it opens the default decoder at its next picture, and may claim a place again); how many. | The VideoCore's memory is shared with the encoder of a proxy or export run by a second copy of ReelEdit: with the editor's two decoders open, a proxy's encoder stalled and an export's couldn't start ("Input enable: ENOSPC"). The editor closes its idle ones when a child starts (`src/riscos/children.c`) |
 | 0023 avformat: far seeks in a Matroska file with no index | New mkv_index.c, `mlt_mkv_index_for(ctx, stream, ts)`, called before `av_seek_frame` in seek_video and seek_audio: when the index has nothing within 20 s before the target, a Cluster is found by reading a little of the file where the target should be (the file's average rate; ID 1F43B675, its size, any CRC-32, Void, Position or PrevSize, then its Timecode E7; none recognised within 4 MB: given up, the seek as it was), the guess moved until one is 12 to 42 s before the target, and that cluster added to the index (`av_add_index_entry`). The demuxer then goes straight there and reads a few seconds, indexing the keyframes it reads as before. Only for Matroska; files with Cues are untouched. | A Matroska file written without Cues (by a muxer writing to a pipe, or some rippers) has no index, and FFmpeg 5.1's demuxer seeks by reading every cluster from the start to the target: 79 MB of a 140 MB file for a seek to the middle, minutes from a network share, the editor frozen (Reel froze the same way on a NAS: riscos-ffmpeg's handoff). A byte seek doesn't help: the demuxer ignores it. A 600 s test film, with and without its Duration: about 1 MB read a seek, the same pictures as the indexed copy, forwards and back |
 | 0024 avformat: mkv_index refined | The cluster search reads with the demuxer's own AVIOContext (put back where it was) into a buffer of its own each call; the byte guess is interpolated between the nearest known places either side of the target (index entries, then the clusters it finds), not the whole file's average rate; the log line counts the looks. | From riscos-ffmpeg's review of the same fix in Reel: a static buffer would be shared by two producers seeking at once; a second open per far seek is another open on a network share and fails for custom IO; interpolating narrows quickly once the index has places (a sequence of seven seeks, forwards and back, took one look each) |
+| 0025 avformat: mkv_index, a guess that finds nothing | A guess where no cluster is found within LOOK bytes is taken as the top of the range, and the next guess is half way back to the last known place (while more than two LOOKs are left), instead of giving up. | Reel had the same fix (riscos-ffmpeg afe3ef1, Ralph's issue #3): a 6.6 GB rip on a share that reads only to 2 GB gave up at the first guess past 2 GB, and the demuxer then read from the start. project_test's long-tail.mkv (long-void.mkv with as much again of zeros after it) shows it: a seek read 20 MB before, under 14 MB with it |
 
 ## UnixLib
 
@@ -44,6 +45,13 @@ on crossdev 1.13; test55, 5.0.3.12 on 1.13.) `build/fetch-sources.sh`
 fetches the library from riscos-unixlib's v5.0.3.12 release.
 `build/use-unixlib.sh` puts the release's `libunixlib.a` (and headers) in a
 copy of the toolchain, `out/toolchain`.
+
+0.3-test83 was built with riscos-unixlib 5.0.3.13-rc2's library (from its
+release folder: it isn't on GitHub yet), to measure it on the Pi: faster
+small `memcpy`/`memmove`, NEON `memchr`/`memcmp` on long blocks, and a
+monotonic clock read from the HAL's timer (1 us on a Pi 4), which the
+"time a picture" log lines now use. `build/SOURCES` and `.riscos-deps` stay
+at 5.0.3.12 until 5.0.3.13 is released; then they move to it.
 
 - **Aligned data.** 5.0.3.10 and 5.0.3.11's released `libunixlib.a` had
   four objects whose `.data` had alignment 1 (`_exist.o`, `_riscosify.o`,

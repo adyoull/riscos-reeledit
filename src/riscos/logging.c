@@ -18,6 +18,7 @@
 #include <libavutil/cpu.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -87,6 +88,9 @@ static void open_log(void)
     L.opened = 1;
     app_log(APP " %s", RE_VERSION);
     app_log("NEON: %s", av_get_cpu_flags() & AV_CPU_FLAG_NEON ? "yes (MLT's NEON loops used)" : "no");
+    struct timespec res = {0, 0};
+    clock_getres(CLOCK_MONOTONIC, &res); /* (the "time a picture" lines' clock: UnixLib 5.0.3.13 says 1 us on a Pi 4) */
+    app_log("clock: monotonic, %ld ns", res.tv_sec * 1000000000L + res.tv_nsec);
     re_engine_messages(line);
 }
 

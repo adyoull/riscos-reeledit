@@ -33,6 +33,7 @@
 #include <libavutil/cpu.h>
 #include <libavutil/log.h>
 #include <math.h>
+#include <time.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -94,6 +95,14 @@ static int mlt_started = 0;
 static unsigned now_cs(re_engine *e)
 {
     return e->io.clock_cs(e->io.ctx);
+}
+
+/* The monotonic clock in microseconds (wrapping), for the stats */
+static unsigned now_us(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (unsigned) t.tv_sec * 1000000u + (unsigned) (t.tv_nsec / 1000);
 }
 
 static int even(double x)
@@ -592,24 +601,24 @@ static int picture_of(re_engine *e, mlt_frame frame, int position, re_picture *p
 /* Draw a frame: its picture to show(), and its sound. */
 static void render(re_engine *e, int position)
 {
-    unsigned t0 = now_cs(e);
+    unsigned t0 = now_us();
     mlt_frame frame = frame_at(e, position);
-    unsigned t1 = now_cs(e);
-    e->stats.cs_frame += t1 - t0;
+    unsigned t1 = now_us();
+    e->stats.us_frame += t1 - t0;
     if (!frame)
         return;
     re_picture p;
     int ok = !picture_of(e, frame, position, &p, 1);
-    unsigned t2 = now_cs(e);
-    e->stats.cs_picture += t2 - t1;
+    unsigned t2 = now_us();
+    e->stats.us_picture += t2 - t1;
     if (ok)
         e->io.show(e->io.ctx, &p);
-    unsigned t3 = now_cs(e);
-    e->stats.cs_show += t3 - t2;
+    unsigned t3 = now_us();
+    e->stats.us_show += t3 - t2;
     if (!sound_clock(e))
         take_sound(e, frame, position);
     mlt_frame_close(frame);
-    e->stats.cs_sound += now_cs(e) - t3;
+    e->stats.us_sound += now_us() - t3;
     e->shown = position;
     e->stats.rendered++;
 }
@@ -617,15 +626,15 @@ static void render(re_engine *e, int position)
 /* A frame left out: only its sound is taken. */
 static void skip(re_engine *e, int position)
 {
-    unsigned t0 = now_cs(e);
+    unsigned t0 = now_us();
     mlt_frame frame = frame_at(e, position);
-    unsigned t1 = now_cs(e);
-    e->stats.cs_frame += t1 - t0;
+    unsigned t1 = now_us();
+    e->stats.us_frame += t1 - t0;
     if (frame) {
         take_sound(e, frame, position);
         mlt_frame_close(frame);
     }
-    e->stats.cs_sound += now_cs(e) - t1;
+    e->stats.us_sound += now_us() - t1;
     e->stats.skipped++;
 }
 

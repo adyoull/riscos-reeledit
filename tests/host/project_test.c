@@ -4390,7 +4390,7 @@ static long bytes_read_now(void)
         fclose(f);
     return r;
 }
-static void mkv_no_cues(const char *nocues)
+static void mkv_no_cues(const char *nocues, long allowed)
 {
     re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
     re_project *pc = re_project_open("long-cues.mkv", 0), *pn = re_project_open(nocues, 0);
@@ -4421,7 +4421,8 @@ static void mkv_no_cues(const char *nocues)
         CHECK(ok_c && shown_pos == frame && !memcmp(want, shown_luma, sizeof(want)),
               "mkv: %s, frame %d (%d%%): shown %d, the same picture %d", nocues, frame, pct[i], shown_pos,
               !memcmp(want, shown_luma, sizeof(want)));
-        CHECK(read >= 0 && read < size / 20, "mkv: %s, the seek to %d%% read %ld of %ld bytes", nocues, pct[i], read, size);
+        CHECK(read >= 0 && read < (allowed ? allowed : size / 20), "mkv: %s, the seek to %d%% read %ld of %ld bytes", nocues,
+              pct[i], read, size);
     }
     re_engine_close(ec);
     re_engine_close(en);
@@ -5186,8 +5187,12 @@ int main(int argc, char **argv)
     proxies(n, argv[7], argv[5], argv[12], out);
     latin1(a, out);
     encoder_fails(a, out);
-    mkv_no_cues("long-nocues.mkv"); /* (no Cues, nor a Duration: written to a pipe) */
-    mkv_no_cues("long-void.mkv");   /* (no Cues, the Duration kept: as a ripper's) */
+    mkv_no_cues("long-nocues.mkv", 0); /* (no Cues, nor a Duration: written to a pipe) */
+    mkv_no_cues("long-void.mkv", 0);   /* (no Cues, the Duration kept: as a ripper's) */
+    /* (and that with as much again of nothing after it: the guesses for the later seeks land where no cluster
+       is found, as past what a share can read, so they're taken as the top of the range: a few 4 MB looks,
+       not a read from the start) */
+    mkv_no_cues("long-tail.mkv", 14L << 20);
     overlays(a, b, argv[9], out, argv[10], argv[11], argv[12]);
     video_overlays(a, b, argv[9], n, argv[5], out);
     char dir[512];

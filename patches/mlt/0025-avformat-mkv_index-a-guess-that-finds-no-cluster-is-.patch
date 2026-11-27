@@ -1,0 +1,54 @@
+From 43e32e99d2e4b4ffee5ba1b3877e7f750af619c5 Mon Sep 17 00:00:00 2001
+From: Andrew Youll <andrewyoull86@gmail.com>
+Date: Fri, 27 Nov 2026 21:55:36 +0000
+Subject: [PATCH 25/25] avformat: mkv_index: a guess that finds no cluster is
+ the top of the range
+
+A guess where no cluster is found (the reads fail there, as past 2 GB on
+a share that reads no further, or the file ends in something else) is
+taken as the top of the range, and the next guess is half way back to
+the last known place, as Reel does (riscos-ffmpeg afe3ef1), instead of
+giving up: a seek within what can be read stays quick.
+---
+ src/modules/avformat/mkv_index.c | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+
+diff --git a/src/modules/avformat/mkv_index.c b/src/modules/avformat/mkv_index.c
+index 6fd8ae9..cbcef82 100644
+--- a/src/modules/avformat/mkv_index.c
++++ b/src/modules/avformat/mkv_index.c
+@@ -27,7 +27,12 @@
+    (ID 1F 43 B6 75, its size, then its Timecode, E7, after any CRC-32,
+    Void, Position or PrevSize), move the guess until
+    one is found a few seconds (MARGIN) before the target, and add it to
+-   the index. The demuxer then reads from there: a few seconds of it. */
++   the index. The demuxer then reads from there: a few seconds of it.
++   A guess that finds no cluster (the reads fail there, as past 2 GB on a
++   share that can't read further, or the file ends in something else) is
++   taken as the top of the range, and the next guess is half way back to
++   the last known place, as Reel does (riscos-ffmpeg afe3ef1): a seek
++   within what can be read stays quick. */
+ 
+ #include "mkv_index.h"
+ 
+@@ -156,8 +161,15 @@ int mlt_mkv_index_for(AVFormatContext *ctx, int si, int64_t ts)
+             from = lo_p;
+         if (from >= size)
+             from = size - 1;
+-        if (find_cluster(ctx->pb, buf, from, &pos, &tc) < 0)
+-            break; /* (none recognised in LOOK bytes: not as expected, so no more read for it) */
++        if (find_cluster(ctx->pb, buf, from, &pos, &tc) < 0) {
++            /* (none recognised in LOOK bytes: nothing found from here on, so
++               the top of the range; half way back next, while there's room) */
++            if (from - lo_p <= 2 * LOOK)
++                break;
++            hi_p = from;
++            hi_t = lo_t + (aim - lo_t) * 2; /* (the aim half way between) */
++            continue;
++        }
+         double c = tc * tb;
+         if (c > t - MARGIN) { /* (too late: the guess further back, and this the new upper place) */
+             if (c < hi_t && pos > lo_p)
+-- 
+2.43.0
+

@@ -2380,10 +2380,10 @@ static void tick(void)
                 ds.overlay_waited, ds.overlay_skipped, re_sound_queued(V.snd), re_sound_refused(V.snd));
         int made = st.rendered - V.log_st.rendered;
         if (made > 0) /* (where the time went: ms a picture made) */
-            app_log("  time a picture: frame %.1f ms, picture %.1f, show %.1f, sound %.1f; Timeline drawn %.1f, "
+            app_log("  time a picture: frame %.2f ms, picture %.2f, show %.2f, sound %.2f; Timeline drawn %.1f, "
                     "controls %.1f",
-                    (st.cs_frame - V.log_st.cs_frame) * 10.0 / made, (st.cs_picture - V.log_st.cs_picture) * 10.0 / made,
-                    (st.cs_show - V.log_st.cs_show) * 10.0 / made, (st.cs_sound - V.log_st.cs_sound) * 10.0 / made,
+                    (st.us_frame - V.log_st.us_frame) * 0.001 / made, (st.us_picture - V.log_st.us_picture) * 0.001 / made,
+                    (st.us_show - V.log_st.us_show) * 0.001 / made, (st.us_sound - V.log_st.us_sound) * 0.001 / made,
                     (V.tl_cs - V.log_tl) * 10.0 / made, (V.ctl_cs - V.log_ctl) * 10.0 / made);
         V.log_tl = V.tl_cs;
         V.log_ctl = V.ctl_cs;

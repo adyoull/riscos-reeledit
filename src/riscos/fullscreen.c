@@ -8,6 +8,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "app.h"
+#include "display.h"
 
 #include <stdio.h>
 #include <string.h>
