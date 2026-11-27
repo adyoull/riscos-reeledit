@@ -2978,6 +2978,7 @@ static int script(int *b, int mask)
         if (W[3].redraw)
             return nulls ? 0 : 1;
         CHECK(windows_made == 4 && W[3].open && strstr(all_text, "play, stop") && strstr(all_text, "Ctrl: slip")
+                  && strstr(all_text, "F11|full screen")
                   && !strstr(all_text, "H.264"),
               "Keys and mouse: \"%.300s\"", all_text);
         all_text[0] = 0;
