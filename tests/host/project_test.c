@@ -3541,6 +3541,11 @@ static void more_effects(const char *ramp_clip, const char *b, const char *out)
     CHECK(edge0 > 40 && edge0 < 125 && edge1 > 125 && edge1 < 210 && far0 == 30 && far1 == 220
               && pic[W * H + cw * chh + 20] == 200 && pic[W * H + cw * chh + 3] > 110,
           "fx: blur softens the edge (%d %d), leaves the flat (%d %d)", edge0, edge1, far0, far1);
+    FILL(j < H / 2 ? 30 : 220); /* (and across) */
+    re_fx_apply(RE_FX_BLUR, pic, W, H, 1.0);
+    int above = pic[15 * W + 10], below = pic[21 * W + 10], e17 = pic[17 * W + 10], e18 = pic[18 * W + 10];
+    CHECK(above > 32 && above < 90 && below < 218 && below > 160 && e17 < e18 && e17 > 60 && e18 < 190,
+          "fx: blur across: %d %d %d %d", above, e17, e18, below);
     FILL(i < W / 2 ? 100 : 140);
     re_fx_apply(RE_FX_SHARPEN, pic, W, H, 1.0);
     int s0 = pic[18 * W + 31], s1 = pic[18 * W + 32];

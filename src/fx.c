@@ -2,7 +2,8 @@
  * filters, each working on the picture in yuv420p (whatever form is asked
  * for: mlt_frame_get_image turns it into that afterwards).
  *   reeledit_blur      softened: a box blur three times over (near a
- *                      Gaussian), its radius 1/120 of the picture's height
+ *                      Gaussian), its radius 1/120 of the picture's height,
+ *                      done at half size (a quarter of the sums)
  *   reeledit_sharpen   the luma pushed away from a 3x3 blur of itself
  *                      (an unsharp mask, "amount" 1 as standard)
  *   reeledit_vignette  the edges darkened: from 45% of the way to a corner
@@ -24,37 +25,101 @@
 const char *const re_fx_services[RE_FX] = {"reeledit_blur", "reeledit_sharpen", "reeledit_vignette",
                                            "reeledit_mirror", "reeledit_border"};
 
-/* One pass of a box blur of radius r along rows (step 1) or columns
- * (step = stride) of a w x h plane, from src to dst */
-static void box_pass(const uint8_t *src, uint8_t *dst, int w, int h, int r, int along_rows)
+/* One pass of a box blur of radius r along the rows of a w x h plane,
+ * from src to dst (the edge pixel standing in for what's past it) */
+static void box_rows(const uint8_t *src, uint8_t *dst, int w, int h, int r)
 {
-    int lines = along_rows ? h : w, n = along_rows ? w : h;
-    int step = along_rows ? 1 : w, next = along_rows ? w : 1;
-    int div = 2 * r + 1;
-    for (int l = 0; l < lines; l++) {
-        const uint8_t *s = src + (size_t) l * next;
-        uint8_t *d = dst + (size_t) l * next;
-        /* (the edge pixel stands in for what's past it) */
-        int sum = s[0] * (r + 1);
+    unsigned inv = (1u << 16) / (unsigned) (2 * r + 1); /* (a multiply, not a divide, a pixel) */
+    for (int y = 0; y < h; y++) {
+        const uint8_t *s = src + (size_t) y * w;
+        uint8_t *d = dst + (size_t) y * w;
+        unsigned sum = s[0] * (unsigned) (r + 1);
         for (int k = 1; k <= r; k++)
-            sum += s[(size_t) (k < n ? k : n - 1) * step];
-        for (int i = 0; i < n; i++) {
-            d[(size_t) i * step] = (uint8_t) ((sum + div / 2) / div);
-            int out = i - r, in = i + r + 1;
-            sum += s[(size_t) (in < n ? in : n - 1) * step] - s[(size_t) (out > 0 ? out : 0) * step];
+            sum += s[k < w ? k : w - 1];
+        for (int x = 0; x < w; x++) {
+            d[x] = (uint8_t) ((sum * inv + (1u << 15)) >> 16);
+            int out = x - r, in = x + r + 1;
+            sum += s[in < w ? in : w - 1] - s[out > 0 ? out : 0];
         }
     }
 }
 
-/* A plane blurred in place, times passes, with a scratch of its size */
-static void blur_plane(uint8_t *p, uint8_t *tmp, int w, int h, int r, int passes)
+/* The same down the columns, a row at a time (the plane read in order:
+ * each column's sum kept in sums[w]) */
+static void box_cols(const uint8_t *src, uint8_t *dst, int w, int h, int r, unsigned *sums)
+{
+    unsigned inv = (1u << 16) / (unsigned) (2 * r + 1);
+    for (int x = 0; x < w; x++)
+        sums[x] = src[x] * (unsigned) (r + 1);
+    for (int k = 1; k <= r; k++) {
+        const uint8_t *row = src + (size_t) (k < h ? k : h - 1) * w;
+        for (int x = 0; x < w; x++)
+            sums[x] += row[x];
+    }
+    for (int y = 0; y < h; y++) {
+        uint8_t *d = dst + (size_t) y * w;
+        for (int x = 0; x < w; x++)
+            d[x] = (uint8_t) ((sums[x] * inv + (1u << 15)) >> 16);
+        int out = y - r, in = y + r + 1;
+        const uint8_t *ri = src + (size_t) (in < h ? in : h - 1) * w, *ro = src + (size_t) (out > 0 ? out : 0) * w;
+        for (int x = 0; x < w; x++)
+            sums[x] += ri[x] - ro[x];
+    }
+}
+
+/* A plane blurred in place, times passes (scratch: tmp of its size, sums of its width) */
+static void blur_plane(uint8_t *p, uint8_t *tmp, unsigned *sums, int w, int h, int r, int passes)
 {
     if (r < 1 || w < 1 || h < 1)
         return;
     for (int k = 0; k < passes; k++) {
-        box_pass(p, tmp, w, h, r, 1);
-        box_pass(tmp, p, w, h, r, 0);
+        box_rows(p, tmp, w, h, r);
+        box_cols(tmp, p, w, h, r, sums);
     }
+}
+
+/* A plane blurred at half its size (a wide blur loses nothing by it, and
+ * costs a quarter): averaged down 2x2, blurred, and drawn back up between
+ * its pixels */
+static void blur_half(uint8_t *p, int w, int h, int r, int passes)
+{
+    int sw = (w + 1) / 2, sh = (h + 1) / 2;
+    uint8_t *small = malloc((size_t) sw * sh * 2);
+    unsigned *sums = malloc(sizeof(unsigned) * (size_t) (sw > w ? sw : w));
+    int *x0 = malloc(sizeof(int) * (size_t) w * 2), *wx = x0 ? x0 + w : NULL;
+    if (!small || !sums || !x0) {
+        free(small), free(sums), free(x0);
+        return;
+    }
+    for (int y = 0; y < sh; y++) {
+        const uint8_t *a = p + (size_t) (2 * y) * w, *b = p + (size_t) (2 * y + 1 < h ? 2 * y + 1 : 2 * y) * w;
+        uint8_t *d = small + (size_t) y * sw;
+        for (int x = 0; x < sw; x++) {
+            int x1 = 2 * x + 1 < w ? 2 * x + 1 : 2 * x;
+            d[x] = (uint8_t) ((a[2 * x] + a[x1] + b[2 * x] + b[x1] + 2) >> 2);
+        }
+    }
+    blur_plane(small, small + (size_t) sw * sh, sums, sw, sh, r, passes);
+    /* back up: each pixel between the two small ones about it (in 1/256s) */
+    for (int x = 0; x < w; x++) {
+        int f = x * 128 - 64; /* (its middle, in small pixels x 256) */
+        f = f < 0 ? 0 : f;
+        x0[x] = f >> 8 < sw - 1 ? f >> 8 : sw - 1;
+        wx[x] = x0[x] < sw - 1 ? f & 255 : 0;
+    }
+    for (int y = 0; y < h; y++) {
+        int f = y * 128 - 64;
+        f = f < 0 ? 0 : f;
+        int y0 = f >> 8 < sh - 1 ? f >> 8 : sh - 1, wy = y0 < sh - 1 ? f & 255 : 0;
+        const uint8_t *a = small + (size_t) y0 * sw, *b = small + (size_t) (y0 < sh - 1 ? y0 + 1 : y0) * sw;
+        uint8_t *d = p + (size_t) y * w;
+        for (int x = 0; x < w; x++) {
+            int i = x0[x], j = i < sw - 1 ? i + 1 : i;
+            int top = a[i] * (256 - wx[x]) + a[j] * wx[x], bottom = b[i] * (256 - wx[x]) + b[j] * wx[x];
+            d[x] = (uint8_t) ((top * (256 - wy) + bottom * wy + (1 << 15)) >> 16);
+        }
+    }
+    free(small), free(sums), free(x0);
 }
 
 static int clampi(int v, int lo, int hi)
@@ -67,21 +132,23 @@ void re_fx_apply(int kind, uint8_t *p, int w, int h, double amount)
     int cw = w / 2, ch = h / 2;
     uint8_t *y = p, *u = p + (size_t) w * h, *v = u + (size_t) cw * ch;
     if (kind == RE_FX_BLUR) {
-        uint8_t *tmp = malloc((size_t) w * h);
-        if (!tmp)
-            return;
-        int r = (int) (h / 120.0 * amount + 0.5);
+        /* (at half size: the luma's radius in half-size pixels, the
+           chroma's at a quarter) */
+        int r = (int) (h / 240.0 * amount + 0.5);
         r = r < 1 ? 1 : r;
-        blur_plane(y, tmp, w, h, r, 3);
-        blur_plane(u, tmp, cw, ch, (r + 1) / 2, 3);
-        blur_plane(v, tmp, cw, ch, (r + 1) / 2, 3);
-        free(tmp);
+        blur_half(y, w, h, r, 3);
+        blur_half(u, cw, ch, (r + 1) / 2, 2);
+        blur_half(v, cw, ch, (r + 1) / 2, 2);
     } else if (kind == RE_FX_SHARPEN) {
         uint8_t *soft = malloc((size_t) w * h * 2);
-        if (!soft)
+        unsigned *sums = malloc(sizeof(unsigned) * (size_t) w);
+        if (!soft || !sums) {
+            free(soft), free(sums);
             return;
+        }
         memcpy(soft, y, (size_t) w * h);
-        blur_plane(soft, soft + (size_t) w * h, w, h, 1, 1);
+        blur_plane(soft, soft + (size_t) w * h, sums, w, h, 1, 1);
+        free(sums);
         int a = (int) (amount * 256);
         for (size_t i = 0; i < (size_t) w * h; i++)
             y[i] = (uint8_t) clampi(y[i] + (((y[i] - soft[i]) * a) >> 8), 16, 235);
