@@ -228,6 +228,28 @@ int re_colour_look_of(const re_colour *c);
    changed, 0 not. Between begin and end too. */
 int re_project_colour(re_project *p, int item, re_colour *c);
 int re_project_set_colour(re_project *p, int item, const re_colour *c);
+/* Colour keyframes (colourkeys.c): a clip's colour changing over its
+   length, each setting moving straight from one key to the next (a grade
+   warming as the sun sets, a fade to black and white). frame: from the
+   clip's start; kept with the file's frames (as volume keys are). While it
+   has any, its colour is theirs (before the first, the first's; after the
+   last, the last's), and re_project_colour gives the first's. */
+typedef struct
+{
+    int frame;
+    re_colour c;
+} re_ckey;
+#define RE_CKEYS 64
+int re_project_ckeys(re_project *p, int item, re_ckey *k, int max); /* their number, in order */
+int re_project_ckey_set(re_project *p, int item, int frame, const re_colour *c); /* 1 changed, 0 not */
+int re_project_ckey_remove(re_project *p, int item, int frame);                  /* 1 removed, 0 not */
+int re_project_ckeys_clear(re_project *p, int item);                             /* 1 cleared, 0 none */
+int re_project_colour_at(re_project *p, int item, int frame, re_colour *c);     /* 0, -1 */
+/* (lut.c) keys as kept ("F:b,c,s,w,m;...", F the file's frame): the colour
+   at a file frame (0; -1: none); a colour's three tables */
+int re_ckeys_at(const char *keys, int frame, re_colour *c);
+void re_colour_tables(const re_colour *c, uint8_t t[3][256]);
+#define RE_CKEYS_PROPERTY "shotcut:reeledit_ckeys"
 
 /* Freeze frames and colour clips (freeze.c). A frame of the clip at a
    frame held for length frames (0: 2 seconds), put in there (the clip

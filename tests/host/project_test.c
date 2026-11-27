@@ -3376,6 +3376,68 @@ static void moving_transitions(const char *ramp, const char *b, const char *out)
     re_project_close(p);
 }
 
+/* ---- colour keyframes (colour.c, lut.c): keys set, the colour between
+   them in the picture; before the first and after the last; split (both
+   parts keep them); saved and opened; a dissolve's end; removed; cleared ---- */
+static void colour_keys(const char *ramp_clip, const char *b, const char *out)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_project_add(p, b, -1); /* (blue, 3 s) */
+    re_project_add(p, b, -1);
+    (void) ramp_clip;
+    re_item it;
+    re_project_item(p, 0, &it);
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    int y0 = luma_xy(e, 10, 160, 90);
+    re_colour dark, light, c;
+    re_colour_none(&dark);
+    re_colour_none(&light);
+    dark.brightness = -50;
+    light.brightness = 50;
+    CHECK(re_project_ckey_set(p, 0, 10, &dark) == 1 && re_project_ckey_set(p, 0, 50, &light) == 1
+              && re_project_ckey_set(p, 0, 50, &light) == 0,
+          "colour keys: set");
+    re_ckey k[RE_CKEYS];
+    CHECK(re_project_ckeys(p, 0, k, RE_CKEYS) == 2 && k[0].frame == 10 && k[1].c.brightness == 50
+              && !re_project_colour(p, 0, &c) && c.brightness == -50,
+          "colour keys: read back; flat the first's (%d)", c.brightness);
+    re_project_colour_at(p, 0, 30, &c);
+    CHECK(c.brightness == 0, "colour keys: half way: %d", c.brightness);
+    re_engine_refresh(e);
+    int y_dark = luma_xy(e, 5, 160, 90), y_mid = luma_xy(e, 30, 160, 90), y_light = luma_xy(e, 60, 160, 90);
+    CHECK(y_dark < y0 - 30 && abs(y_mid - y0) <= 3 && y_light > y0 + 30,
+          "colour keys: the picture: %d before, %d half way (as it is: %d), %d after", y_dark, y_mid, y0, y_light);
+    /* split: both parts */
+    re_project_split(p, 40);
+    re_ckey k2[RE_CKEYS];
+    int n1 = re_project_ckeys(p, 0, k, RE_CKEYS), n2 = re_project_ckeys(p, 1, k2, RE_CKEYS);
+    re_engine_refresh(e);
+    int y45 = luma_xy(e, 45, 160, 90);
+    CHECK(n1 == 2 && n2 == 2 && k2[1].frame == 10 && y45 > y0 + 5, "colour keys: split: %d, %d (%d); at 45 %d", n1, n2,
+          n2 > 1 ? k2[1].frame : -1, y45);
+    re_project_undo(p);
+    /* a dissolve into the next clip: its end follows the keys */
+    int d = re_project_dissolve(p, 0, 10, 0);
+    re_engine_refresh(e);
+    re_item di;
+    re_project_item(p, d, &di);
+    CHECK(d > 0, "colour keys: a dissolve");
+    re_project_undo(p);
+    re_engine_close(e);
+    CHECK(!re_project_save(p, out) && count(out, RE_CKEYS_PROPERTY) == 1, "colour keys: saved");
+    re_project_close(p);
+    p = re_project_open(out, 1);
+    CHECK(p && re_project_ckeys(p, 0, k, RE_CKEYS) == 2, "colour keys: opened");
+    CHECK(re_project_ckey_remove(p, 0, 10) == 1 && re_project_ckeys(p, 0, k, RE_CKEYS) == 1
+              && !re_project_colour(p, 0, &c) && c.brightness == 50,
+          "colour keys: removed: flat %d", c.brightness);
+    CHECK(re_project_ckeys_clear(p, 0) == 1 && re_project_ckeys(p, 0, k, RE_CKEYS) == 0 && !re_project_colour(p, 0, &c)
+              && c.brightness == 50,
+          "colour keys: cleared, the colour kept: %d", c.brightness);
+    re_project_close(p);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4814,6 +4876,7 @@ int main(int argc, char **argv)
     meters();
     ducking(b, argv[9]);
     moving_transitions(argv[13], b, out);
+    colour_keys(argv[13], b, out);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

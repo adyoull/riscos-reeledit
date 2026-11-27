@@ -604,6 +604,7 @@ int rp_split_at(re_project *p, int frame)
         rp_cut_set_volume(p, mlt_playlist_get_clip(p->v1, i + 1), volume);
     rp_cut_copy_vkeys(mlt_playlist_get_clip(p->v1, i), mlt_playlist_get_clip(p->v1, i + 1));
     rp_cut_set_colour(p, mlt_playlist_get_clip(p->v1, i + 1), &colour);
+    rp_cut_copy_ckeys(p, mlt_playlist_get_clip(p->v1, i), mlt_playlist_get_clip(p->v1, i + 1));
     rp_cut_set_sound_fx(p, mlt_playlist_get_clip(p->v1, i + 1), &fx);
     rp_cut_set_effect(p, mlt_playlist_get_clip(p->v1, i + 1), effect);
     rp_cut_set_framing(p, mlt_playlist_get_clip(p->v1, i + 1), &framing);

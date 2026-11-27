@@ -463,6 +463,11 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/effect-sketch.png" alt="A clip with the Sketch effect"><figcaption>clipb with Effect set to Sketch: the test card drawn as lines. The red and yellow square is a green screen overlay on V2, which the effect doesn't touch.</figcaption></figure>
 <p>A clip has one effect at a time, as well as its colour settings. Choose <b>None</b> to take it off. (Reset the colour leaves the effect alone.)</p>
 
+<h4>Colour that changes: colour keys</h4>
+<p>A clip's colour can change as it plays: a scene warming as the sun sets, or a picture draining to black and white. Put the playhead in the clip, open the Colour page and click <b>Colour keys</b> so that it says <b>On</b>. ReelEdit puts a key at the clip's start and one at the playhead, both with the colour as it is.</p>
+<p>Now move the playhead and drag any of the sliders: a key is made (or changed) there. Between keys every setting moves smoothly from one to the next. <b>Next colour key</b> jumps to the next one, <b>Delete this colour key</b> takes away the one at the playhead, and clicking <b>Colour keys</b> again turns them off, leaving the clip with the first key's colour.</p>
+<div class="box tech"><b class="label">TECHNICAL STUFF</b>The keys are kept with the clip's colour filter. Shotcut shows the clip with the first key's colour all the way through.</div>
+
 <h4>Film looks from LUT files</h4>
 <p>Many film looks, and the corrections for cameras that film in a flat "log" style, come as <b>.cube</b> files (3D LUTs, or look-up tables). On RISC OS their names end in <code>/cube</code>. To use one, select a clip and drag the file from a Filer window on to the Inspector, or drag it straight on to a clip on the Timeline.</p>
 <figure><img src="images/inspector-lut.png" alt="A clip with a warm LUT"><figcaption>A clip with WarmLook/cube on it: warmer reds, softer blues. The Colour page shows the LUT's name and its Strength.</figcaption></figure>

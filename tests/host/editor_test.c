@@ -1948,6 +1948,44 @@ static int script(int *b, int mask)
         int st;
         re_project_lut(re_test_project(), 1, file, sizeof(file), &st);
         CHECK(!file[0], "the LUT taken off: \"%s\"", file);
+        next(4140);
+        return in_row(b, 10, 300, 0x400); /* Colour keys: on */
+    }
+    /* ---- colour keys: on (one at the start, one at the playhead), Brightness to its end at the playhead, off ---- */
+    case 4140: {
+        if (nulls)
+            return 0;
+        re_ckey k[RE_CKEYS];
+        int n = re_project_ckeys(re_test_project(), 1, k, RE_CKEYS);
+        CHECK(n >= 1 && k[0].frame == 0, "Colour keys on: %d keys", n);
+        mark = n;
+        next(4141);
+        return in_row(b, 2, 470, 0x400); /* Brightness: its end, at the playhead */
+    }
+    case 4141: {
+        if (nulls)
+            return 0;
+        re_ckey k[RE_CKEYS];
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        int n = re_project_ckeys(re_test_project(), 1, k, RE_CKEYS), f = re_test_position() - it.start, at = -1;
+        for (int j = 0; j < n; j++)
+            if (k[j].frame == (f < 0 ? 0 : f))
+                at = j;
+        CHECK(at >= 0 && k[at].c.brightness == 100 && (n == 1 || k[0].c.brightness == 0),
+              "Brightness with colour keys: a key at the playhead (%d): %d keys, %d", f, n, at >= 0 ? k[at].c.brightness : -1);
+        next(4142);
+        return in_row(b, 10, 300, 0x400); /* Colour keys: off */
+    }
+    case 4142: {
+        if (nulls)
+            return 0;
+        re_ckey k[1];
+        CHECK(re_project_ckeys(re_test_project(), 1, k, 1) == 0, "Colour keys off: still there");
+        re_project_undo(re_test_project()); /* (the colour as it was: three edits) */
+        re_project_undo(re_test_project());
+        re_project_undo(re_test_project());
+        app_edited();
         re_item it;
         re_project_item(re_test_project(), 0, &it);
         next(4134);

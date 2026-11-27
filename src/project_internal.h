@@ -135,6 +135,8 @@ void rp_fit_colour(re_project *p);
 int rp_cut_effect(mlt_producer cut);
 void rp_cut_set_effect(re_project *p, mlt_producer cut, int kind);
 void rp_fit_effect(re_project *p);
+/* colour.c: a clip's colour keys copied to another cut (a split's second part, a dissolve's end) */
+void rp_cut_copy_ckeys(re_project *p, mlt_producer from, mlt_producer to);
 /* framing.c: a cut's crop and turn (1: it has them), set; the dissolves' ends given their clips' */
 int rp_cut_framing(mlt_producer cut, re_framing *f);
 void rp_cut_set_framing(re_project *p, mlt_producer cut, const re_framing *f);

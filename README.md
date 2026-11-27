@@ -34,6 +34,7 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **Colour keys**: a clip's colour changing as it plays.
 - **More transitions**: push, slide in, zoom in, dip to black or white.
 - **Ducking**: music on the audio tracks brought down under the clips'
   sound, as volume keys you can change.

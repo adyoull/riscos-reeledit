@@ -46,7 +46,7 @@ enum { C_LOOK = 1, C_BRIGHTNESS, C_CONTRAST, C_SATURATION, C_WARMTH, C_MIDTONES,
        F_PAN, F_RUMBLE, F_VOICE, F_GATE, F_NORMAL, /* (F_: the sound's clean-up, of whatever is selected) */
        T_TABS, M_MOTION, M_AMOUNT, C_FILL, W_KIND, W_SOFT, W_REVERSE, C_EFFECT, O_KEY, O_TOL, P_LOUD,
        O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL,
-       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET, C_LUTMIX, C_LUTOFF, V_DUCK };
+       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET, C_LUTMIX, C_LUTOFF, V_DUCK, C_KEYS, C_KEYNEXT, C_KEYDEL };
 
 typedef struct
 {
@@ -317,7 +317,11 @@ static int controls(control *c)
                 n = add(c, n, K_BUTTON, M_FRESET, "", 0, 0, 0, "Reset the crop and turn");
         } else if (I.tab == 0) {
             re_colour col;
-            re_project_colour(A.proj, A.sel, &col);
+            re_ckey ck[RE_CKEYS];
+            int nck = re_project_ckeys(A.proj, A.sel, ck, RE_CKEYS), cf = vkey_frame(it.start, it.length), here = 0;
+            re_project_colour_at(A.proj, A.sel, cf, &col); /* (keyed: the colour at the playhead) */
+            for (int j = 0; j < nck; j++)
+                here |= ck[j].frame == cf;
             int look = re_colour_look_of(&col);
             n = add(c, n, K_BUTTON, C_LOOK, "Look", 0, 0, 0, look >= 0 ? re_colour_looks[look] : "Your own");
             n = add(c, n, K_SLIDER, C_BRIGHTNESS, "Brightness", -100, 100, col.brightness, NULL);
@@ -342,6 +346,16 @@ static int controls(control *c)
                 n = add(c, n, K_BUTTON, C_LUTOFF, "", 0, 0, 0, "Take off the LUT");
             } else {
                 n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "For a film look, drag a .cube LUT file here.");
+            }
+            char kt[32];
+            snprintf(kt, sizeof(kt), nck ? "On: %d" : "Off", nck);
+            n = add(c, n, K_TOGGLE, C_KEYS, "Colour keys", 0, 1, nck > 0, kt);
+            if (nck) {
+                n = add(c, n, K_BUTTON, C_KEYNEXT, "", 0, 0, 0, "Next colour key");
+                if (here)
+                    n = add(c, n, K_BUTTON, C_KEYDEL, "", 0, 0, 0, "Delete this colour key");
+                else
+                    n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Move a slider to put a key here.");
             }
         } else if (it.sound) {
             int sl = n;
@@ -737,16 +751,22 @@ static int set(int id, int value)
     if (!A.proj)
         return 0;
     switch (id) {
-    case C_BRIGHTNESS: case C_CONTRAST: case C_SATURATION: case C_WARMTH: case C_MIDTONES:
-        if (re_project_colour(A.proj, A.sel, &col))
+    case C_BRIGHTNESS: case C_CONTRAST: case C_SATURATION: case C_WARMTH: case C_MIDTONES: {
+        re_ckey ck[1];
+        int keyed = re_project_ckeys(A.proj, A.sel, ck, 1) > 0, cf = 0;
+        if (keyed && !re_project_item(A.proj, A.sel, &it))
+            cf = vkey_frame(it.start, it.length);
+        if (re_project_colour_at(A.proj, A.sel, cf, &col))
             return 0;
         if (id == C_BRIGHTNESS) col.brightness = value;
         if (id == C_CONTRAST) col.contrast = value;
         if (id == C_SATURATION) col.saturation = value;
         if (id == C_WARMTH) col.warmth = value;
         if (id == C_MIDTONES) col.midtones = value;
-        done = re_project_set_colour(A.proj, A.sel, &col);
+        done = keyed ? re_project_ckey_set(A.proj, A.sel, cf, &col) /* (keyed: a key at the playhead) */
+                     : re_project_set_colour(A.proj, A.sel, &col);
         break;
+    }
     case C_VOLUME:
         if ((done = vkey_volume(value)) < 0)
             done = re_project_volume(A.proj, A.sel, value);
@@ -1186,6 +1206,51 @@ void in_click(int *b)
         re_overlay o;
         if (!re_project_overlay(A.proj, A.ov_sel, &o) && re_project_overlay_key_remove(A.proj, A.ov_sel, key_frame(&o))) {
             app_log("inspector: keyframe at %d deleted", key_frame(&o));
+            app_edited();
+        }
+        break;
+    }
+    case C_KEYS: { /* on: one at its start and one at the playhead, the colour now; off: cleared */
+        re_item ci;
+        re_ckey ck[1];
+        re_colour col;
+        if (re_project_item(A.proj, A.sel, &ci))
+            break;
+        int on = re_project_ckeys(A.proj, A.sel, ck, 1) > 0, done = 0, f = vkey_frame(ci.start, ci.length);
+        if (on) {
+            done = re_project_ckeys_clear(A.proj, A.sel);
+        } else if (!re_project_colour(A.proj, A.sel, &col)) {
+            re_project_begin(A.proj);
+            done = re_project_ckey_set(A.proj, A.sel, 0, &col);
+            if (f > 0)
+                re_project_ckey_set(A.proj, A.sel, f, &col);
+            re_project_end(A.proj);
+        }
+        app_log("inspector: colour keys %s", on ? "off" : "on");
+        if (done)
+            app_edited();
+        break;
+    }
+    case C_KEYNEXT: {
+        re_item ci;
+        re_ckey ck[RE_CKEYS];
+        if (re_project_item(A.proj, A.sel, &ci))
+            break;
+        int n = re_project_ckeys(A.proj, A.sel, ck, RE_CKEYS), f = vkey_frame(ci.start, ci.length), to = n ? ck[0].frame : 0;
+        for (int j = 0; j < n; j++)
+            if (ck[j].frame > f) {
+                to = ck[j].frame;
+                break;
+            }
+        app_seek(ci.start + to);
+        redraw_all();
+        break;
+    }
+    case C_KEYDEL: {
+        re_item ci;
+        if (!re_project_item(A.proj, A.sel, &ci)
+            && re_project_ckey_remove(A.proj, A.sel, vkey_frame(ci.start, ci.length))) {
+            app_log("inspector: colour key at %d deleted", vkey_frame(ci.start, ci.length));
             app_edited();
         }
         break;
