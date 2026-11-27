@@ -3087,8 +3087,29 @@ static void subtitles(const char *a)
               && o1.start + o1.length == f2 && !strcmp(t1.text, "Caf\xE9 & tea\nline two") && o2.start == f2,
           "subtitles: placed %d, %d+%d (cut to %d), %d: \"%s\"", o0.start, o1.start, o1.length, f2, o2.start,
           t1.text);
+    /* written back as SubRip */
+    char got[600] = "";
+    int written = re_project_subtitles_write(p, "subs-out-test.srt");
+    if ((f = fopen("subs-out-test.srt", "rb"))) {
+        got[fread(got, 1, sizeof(got) - 1, f)] = 0;
+        fclose(f);
+    }
+    CHECK(written == 3 && strstr(got, "2\r\n00:00:01,000 --> 00:00:02,000\r\nCaf\xC3\xA9 & tea\r\nline two\r\n\r\n3\r\n"),
+          "subtitles: written %d: %s", written, got);
+    n = re_subtitles_read("subs-out-test.srt", &c);
+    CHECK(n == 3 && fabs(c[0].start - o0.start / fps) < 1e-3 && fabs(c[1].end - f2 / fps) < 1e-3
+              && !strcmp(c[1].text, "Caf\xE9 & tea\nline two") && !strcmp(c[2].text, "Runs into"),
+          "subtitles: read back: %d, %g, \"%s\"", n, n > 0 ? c[0].start : -1.0, n > 1 ? c[1].text : "");
+    free(c);
     re_project_undo(p);
     CHECK(re_project_overlays(p) == 0, "subtitles: one undo: %d left", re_project_overlays(p));
+    remove("subs-none-test.srt");
+    CHECK(re_project_subtitles_write(p, "subs-none-test.srt") == 0 && !fopen("subs-none-test.srt", "rb"),
+          "subtitles: none to write: no file");
+    /* only titles: not a video on V2 */
+    CHECK(re_project_overlay_add(p, a, 5, 10) >= 0 && re_project_title_add(p, &look, 30, 10) >= 0
+              && re_project_subtitles_write(p, "subs-out-test.srt") == 1,
+          "subtitles: a video and a title: %d written", re_project_subtitles_write(p, "subs-out-test.srt"));
     re_project_close(p);
     remove("subs-test.srt");
     remove("subs-test.vtt");

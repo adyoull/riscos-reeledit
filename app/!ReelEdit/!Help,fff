@@ -220,6 +220,7 @@ Keys (with the Viewer or the Timeline in front, clicked on):
                the same)
   Ctrl-drag a clip's middle: slip it (another part of its file shown)
   Shift-drag a clip's middle: slide it (along, its neighbours trimmed)
+  File > Save subtitles as SRT: every title as a subtitle, in an .srt file
   Clip menu > Sound > Detach the sound: the sound on an audio track, to
                move on its own
   Ctrl-X C V   cut, copy, paste at the playhead

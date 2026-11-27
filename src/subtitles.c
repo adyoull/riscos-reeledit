@@ -15,6 +15,10 @@
  * cut short to its start; one past the project's end, or where something is
  * already on the titles track, is left out (counted). All in one undo.
  *
+ * Written back (re_project_subtitles_write): every title, V2's and the
+ * titles track's, as a SubRip cue at its time, in UTF-8, so a video put on
+ * the web can have its subtitles as a file beside it.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "project.h"
@@ -259,4 +263,68 @@ int re_project_subtitles_add(re_project *p, const char *file, const re_title *lo
     if (skipped)
         *skipped = left;
     return ok;
+}
+
+/* A time as SubRip writes it */
+static void srt_time(FILE *f, double t)
+{
+    long ms = lround(t * 1000);
+    fprintf(f, "%02ld:%02ld:%02ld,%03ld", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60, ms % 1000);
+}
+
+int re_project_subtitles_write(re_project *p, const char *file)
+{
+    int n = re_project_overlays(p), count = 0;
+    int *order = n > 0 ? malloc(sizeof(int) * (size_t) n) : NULL;
+    for (int i = 0; i < n && order; i++) {
+        re_overlay o;
+        if (!re_project_overlay(p, i, &o) && o.title)
+            order[count++] = i;
+    }
+    if (!count) {
+        free(order);
+        return 0;
+    }
+    FILE *f = fopen(file, "wb");
+    if (!f) {
+        free(order);
+        return -1;
+    }
+    /* by start (V2's titles and V3's each come in order; together, not) */
+    for (int i = 1; i < count; i++)
+        for (int j = i; j > 0; j--) {
+            re_overlay a, b;
+            re_project_overlay(p, order[j - 1], &a);
+            re_project_overlay(p, order[j], &b);
+            if (a.start <= b.start)
+                break;
+            int t = order[j];
+            order[j] = order[j - 1];
+            order[j - 1] = t;
+        }
+    double fps = re_project_fps(p);
+    for (int k = 0; k < count; k++) {
+        re_overlay o;
+        re_title t;
+        re_project_overlay(p, order[k], &o);
+        if (re_project_title(p, order[k], &t))
+            continue;
+        fprintf(f, "%d\r\n", k + 1);
+        srt_time(f, o.start / fps);
+        fputs(" --> ", f);
+        srt_time(f, (o.start + o.length) / fps);
+        fputs("\r\n", f);
+        /* (Latin-1 to UTF-8; a line on its own line) */
+        for (const unsigned char *s = (const unsigned char *) t.text; *s; s++) {
+            if (*s == '\n')
+                fputs("\r\n", f);
+            else if (*s < 0x80)
+                fputc(*s, f);
+            else
+                fputc(0xC0 | (*s >> 6), f), fputc(0x80 | (*s & 0x3F), f);
+        }
+        fputs("\r\n\r\n", f);
+    }
+    free(order);
+    return fclose(f) ? -1 : count;
 }

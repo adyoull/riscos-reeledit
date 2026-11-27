@@ -537,6 +537,10 @@ typedef struct
 } re_cue;
 int re_subtitles_read(const char *file, re_cue **cues);
 int re_project_subtitles_add(re_project *p, const char *file, const re_title *look, int *added, int *skipped);
+/* The project's titles (V2's and the titles track's) written as a SubRip
+   file, in order of their start, in UTF-8: how many, or -1 (couldn't be
+   written). 0: none (no file made). */
+int re_project_subtitles_write(re_project *p, const char *file);
 /* A title's settings (an overlay that's a title). 0, or -1. */
 int re_project_title(re_project *p, int i, re_title *t);
 /* A title changed (its text, font, size, colour, style or lines'

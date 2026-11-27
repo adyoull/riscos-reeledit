@@ -203,6 +203,7 @@ void mk_marker_rename(const char *text); /* Play > Marker's name */
 #define FILETYPE_SPRITE 0xFF9
 #define FILETYPE_PNG    0xB60
 #define FILETYPE_JPEG   0xC85
+#define FILETYPE_TEXT   0xFFF
 int ov_is_picture(const char *path, int filetype);
 /* A picture or a video dropped at a frame: an overlay there (V2), or a
    clip on V1; a sprite file's sprite (picked from a menu if it has more)
@@ -359,8 +360,9 @@ void info_redraw(int *block);
 
 /* ---- savebox.c ---- */
 void sb_open(int x, int y);    /* as a menu, at x, y */
-enum { SB_PROJECT, SB_FRAME_PNG, SB_FRAME_SPRITE };
+enum { SB_PROJECT, SB_FRAME_PNG, SB_FRAME_SPRITE, SB_SUBTITLES };
 void sb_open_frame(int x, int y, int sprite); /* File > Save frame as PNG (0) or as a sprite (1) */
+void sb_open_subtitles(int x, int y);         /* File > Save subtitles as SRT (the titles) */
 int sb_window(void);
 void sb_click(int *block);
 void sb_key(int *block);

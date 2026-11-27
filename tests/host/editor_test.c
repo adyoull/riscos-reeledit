@@ -374,8 +374,8 @@ _kernel_oserror *_kernel_swi(int no, _kernel_swi_regs *in, _kernel_swi_regs *out
             exports_typed++;
             break;
         }
-        if (r->r[0] == 18 && (r->r[2] == 0xFB1 || r->r[2] == 0x1AD || r->r[2] == 0xB60 || r->r[2] == 0xFF9)) {
-            other_type = (int) r->r[2]; /* (a sound exported, a frame saved) */
+        if (r->r[0] == 18 && (r->r[2] == 0xFB1 || r->r[2] == 0x1AD || r->r[2] == 0xB60 || r->r[2] == 0xFF9 || r->r[2] == 0xFFF)) {
+            other_type = (int) r->r[2]; /* (a sound exported, a frame or subtitles saved) */
             other_types++;
             snprintf(other_type_path, sizeof(other_type_path), "%s", (const char *) r->r[1]);
             break;
@@ -4250,6 +4250,62 @@ static int script(int *b, int mask)
               "the frame saved as a sprite: &%X, %d sprites, %dx%d", other_type, n, w, h);
         free(px);
         remove(frame_path);
+        /* File > Save subtitles as SRT: refused with no titles (the titles there taken off for it); then with one */
+        mark = reports;
+        mark2_reports = re_project_overlays(re_test_project());
+        re_project_begin(re_test_project());
+        for (int i = re_project_overlays(re_test_project()) - 1; i >= 0; i--) {
+            re_overlay o;
+            if (!re_project_overlay(re_test_project(), i, &o) && o.title)
+                re_project_overlay_remove(re_test_project(), i);
+        }
+        re_project_end(re_test_project());
+        app_edited();
+        next(5153);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    }
+    case 5153:
+        next(5154);
+        b[0] = 0; b[1] = 6; b[2] = -1; /* File > Save subtitles as SRT */
+        return 9;
+    case 5154: {
+        CHECK(reports == mark + 1 && !W[4].open, "Save subtitles with no titles: %d reports, the box %d",
+              reports - mark, W[4].open);
+        re_title t;
+        re_title_default(&t);
+        snprintf(t.text, sizeof(t.text), "%s", "Hello there");
+        re_project_title_add(re_test_project(), &t, 0, 25);
+        app_edited();
+        next(5155);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    }
+    case 5155:
+        next(5156);
+        b[0] = 0; b[1] = 6; b[2] = -1; /* File > Save subtitles as SRT */
+        return 9;
+    case 5156:
+        CHECK(W[4].open && !strcmp(re_test_savebox_name(), "Subtitles/srt"), "File > Save subtitles as SRT: \"%s\"",
+              re_test_savebox_name());
+        snprintf(re_test_savebox_name(), 256, "%s", frame_path);
+        next(5157);
+        return key_to(b, SAVEB, 13);
+    case 5157: {
+        char got[200] = "";
+        FILE *f = fopen(frame_path, "rb");
+        if (f) {
+            got[fread(got, 1, sizeof(got) - 1, f)] = 0;
+            fclose(f);
+        }
+        CHECK(!W[4].open && other_type == 0xFFF && !strcmp(got, "1\r\n00:00:00,000 --> 00:00:01,000\r\nHello there\r\n\r\n"),
+              "the subtitles saved: &%X, \"%s\"", other_type, got);
+        remove(frame_path);
+        re_project_undo(re_test_project());
+        re_project_undo(re_test_project()); /* (and the titles taken off) */
+        app_edited();
+        CHECK(re_project_overlays(re_test_project()) == mark2_reports, "subtitles: the titles back: %d (%d)",
+              re_project_overlays(re_test_project()), mark2_reports);
         next(5050);
         return key_to(b, TL, 0x18D);
     }

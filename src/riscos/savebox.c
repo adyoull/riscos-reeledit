@@ -11,6 +11,8 @@
  * under the playhead (sb_open_frame): the picture made at the project's
  * size as an export would make it (re_engine_grab), written as a PNG
  * (still.h) or a 32bpp sprite (sprites.h), its filetype set.
+ * File > Save subtitles as SRT opens it for the titles, written as a
+ * SubRip text file (re_project_subtitles_write).
  *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
@@ -58,7 +60,10 @@ static int saved_project(const char *path, int safe);
 
 static int kind_type(int kind)
 {
-    return kind == SB_FRAME_PNG ? FILETYPE_PNG : kind == SB_FRAME_SPRITE ? FILETYPE_SPRITE : FILETYPE_MLT;
+    return kind == SB_FRAME_PNG      ? FILETYPE_PNG
+           : kind == SB_FRAME_SPRITE ? FILETYPE_SPRITE
+           : kind == SB_SUBTITLES    ? FILETYPE_TEXT
+                                     : FILETYPE_MLT;
 }
 
 static int create(void)
@@ -189,6 +194,44 @@ void sb_open_frame(int x, int y, int sprite)
     open_box(x, y);
 }
 
+void sb_open_subtitles(int x, int y)
+{
+    int titles = 0;
+    for (int i = 0; A.proj && i < re_project_overlays(A.proj); i++) {
+        re_overlay o;
+        titles += !re_project_overlay(A.proj, i, &o) && o.title;
+    }
+    if (!titles) {
+        app_report("There are no titles to save as subtitles: drag an .srt file to the Timeline, or make a title "
+                   "with Edit > New title.");
+        return;
+    }
+    B.kind = SB_SUBTITLES;
+    if (!B.win && create() < 0)
+        return;
+    snprintf(B.name, sizeof(B.name), "%s", "Subtitles/srt");
+    open_box(x, y);
+}
+
+/* The titles saved as SubRip to a full RISC OS name: 0, or -1 (said) */
+static int save_subtitles(const char *path)
+{
+    char unix_name[512], t[300];
+    _kernel_swi_regs r;
+    int n = re_project_subtitles_write(A.proj, app_mlt_name(path, unix_name, sizeof(unix_name)));
+    if (n <= 0) {
+        snprintf(t, sizeof(t), "The subtitles couldn't be saved as %.200s.", path);
+        app_report(t);
+        return -1;
+    }
+    r.r[0] = 18; /* OS_File 18: set the filetype */
+    r.r[1] = (intptr_t) path;
+    r.r[2] = FILETYPE_TEXT;
+    ro_swi(OS_File, &r);
+    app_log("%d subtitles saved as %s", n, path);
+    return 0;
+}
+
 /* The frame saved to a full RISC OS name: 0, or -1 (said) */
 static int save_frame(const char *path)
 {
@@ -219,6 +262,8 @@ static int save_to(const char *path, int safe)
 {
     char unix_name[512];
     _kernel_swi_regs r;
+    if (B.kind == SB_SUBTITLES)
+        return save_subtitles(path);
     if (B.kind != SB_PROJECT)
         return save_frame(path);
     if (re_project_save(A.proj, app_mlt_name(path, unix_name, sizeof(unix_name))) < 0) {
