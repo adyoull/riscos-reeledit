@@ -139,6 +139,13 @@ int re_project_set_in_out(re_project *p, int item, int in, int out);
    clips' files, each side a frame at least. 1 changed, 0 not. Between
    begin and end too. */
 int re_project_roll(re_project *p, int item, int frame);
+/* slip.c: a clip slipped (the part of its file shown moved by delta frames,
+   its place and length kept; as far as the file goes) or slid (moved along
+   V1 by delta, the item before it and the one after it trimmed to make room:
+   its own frames and the project's length kept). Not next to a dissolve. 1
+   changed, 0 not. Between begin and end too. */
+int re_project_slip(re_project *p, int item, int delta);
+int re_project_slide(re_project *p, int item, int delta);
 /* Moves an item so it comes before what is now item `before` (the number
    of items: to the end); what it leaves closes up. Its new index, or -1 if
    nothing moved (a dissolve, a clip in one, or into one, isn't moved). */

@@ -3379,6 +3379,79 @@ static void moving_transitions(const char *ramp, const char *b, const char *out)
 /* ---- colour keyframes (colour.c, lut.c): keys set, the colour between
    them in the picture; before the first and after the last; split (both
    parts keep them); saved and opened; a dissolve's end; removed; cleared ---- */
+/* ---- slip.c: slip and slide */
+static void slips(const char *numbered)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    re_project *p = re_project_new();
+    re_item x, y, z;
+    re_project_add(p, numbered, -1); /* (75 frames, frame N's luma 16 + 2N) */
+    re_project_split(p, 20);
+    re_project_split(p, 40);
+    re_project_set_in_out(p, 1, 30, 49);
+    CHECK(!strcmp(layout(p), "c20 c20 c35"), "slip: set up: %s", layout(p));
+    /* a slip: the middle clip shows 35-54, in the same place */
+    CHECK(re_project_slip(p, 1, 5) == 1 && !strcmp(layout(p), "c20 c20 c35"), "slip: by 5: %s", layout(p));
+    re_project_item(p, 1, &y);
+    CHECK(y.in == 35 && y.out == 54 && y.start == 20, "slip: in %d out %d at %d", y.in, y.out, y.start);
+    re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+    CHECK(abs(luma_at(e, 20) - (16 + 2 * 35)) <= 2 && abs(luma_at(e, 40) - (16 + 2 * 40)) <= 2,
+          "slip: frame 20 shows %d (%d), 40 %d (%d)", luma_at(e, 20), 16 + 70, luma_at(e, 40), 16 + 80);
+    re_engine_close(e);
+    /* as far as the file goes */
+    CHECK(re_project_slip(p, 1, 1000) == 1 && (re_project_item(p, 1, &y), y.in == 55 && y.out == 74),
+          "slip: to the file's end: in %d out %d", y.in, y.out);
+    CHECK(re_project_slip(p, 1, 1) == 0, "slip: past the file's end");
+    CHECK(re_project_slip(p, 1, -1000) == 1 && (re_project_item(p, 1, &y), y.in == 0 && y.out == 19),
+          "slip: to the file's start: in %d out %d", y.in, y.out);
+    CHECK(re_project_undo(p) && (re_project_item(p, 1, &y), y.in == 55), "slip: one undo: in %d", y.in);
+    re_project_set_in_out(p, 1, 30, 49);
+    /* a slide: the middle clip 4 frames on, its neighbours trimmed */
+    CHECK(re_project_slide(p, 1, 4) == 1 && !strcmp(layout(p), "c24 c20 c31") && re_project_length(p) == 75,
+          "slide: by 4: %s, %d", layout(p), re_project_length(p));
+    re_project_item(p, 0, &x);
+    re_project_item(p, 1, &y);
+    re_project_item(p, 2, &z);
+    CHECK(x.out == 23 && y.in == 30 && y.start == 24 && z.in == 44 && z.out == 74,
+          "slide: out %d; in %d at %d; in %d out %d", x.out, y.in, y.start, z.in, z.out);
+    CHECK(re_project_slide(p, 1, 1000) == 1 && !strcmp(layout(p), "c54 c20 c1"), "slide: right to the end: %s",
+          layout(p));
+    CHECK(re_project_slide(p, 1, -1000) == 1 && !strcmp(layout(p), "c1 c20 c54"), "slide: left to the start: %s",
+          layout(p));
+    re_project_item(p, 2, &z);
+    CHECK(z.in == 21, "slide: the third's in %d, not 21", z.in);
+    CHECK(re_project_slide(p, 0, 3) == 0 && re_project_slide(p, 2, -3) == 0 && re_project_slide(p, 1, 0) == 0,
+          "slide: the first or last, or nothing to do");
+    CHECK(re_project_undo(p) && !strcmp(layout(p), "c54 c20 c1"), "slide: one undo: %s", layout(p));
+    /* a gap before: it's longer or shorter */
+    re_project_undo(p);
+    re_project_undo(p); /* (to c20 c20 c35, in 30) */
+    CHECK(!strcmp(layout(p), "c20 c20 c35"), "slide: undone to %s", layout(p));
+    re_project_remove_range(p, 0, 19, 0); /* (the first lifted: a gap) */
+    CHECK(!strcmp(layout(p), "g20 c20 c35"), "slide: with a gap: %s", layout(p));
+    CHECK(re_project_slide(p, 1, -6) == 1 && !strcmp(layout(p), "g14 c20 c41"), "slide: into the gap: %s",
+          layout(p));
+    re_project_item(p, 2, &z);
+    CHECK(z.in == 34, "slide: into the gap: the third's in %d", z.in);
+    /* not next to a dissolve */
+    re_project_undo(p);
+    re_project_undo(p);
+    int m = re_project_dissolve(p, 1, 4, 1);
+    CHECK(m == 2 && re_project_slip(p, 1, 2) == 0 && re_project_slide(p, 1, 2) == 0 && re_project_slip(p, 3, 2) == 0
+              && re_project_slip(p, 2, 2) == 0,
+          "slip and slide: refused by a dissolve (%d): %s", m, layout(p));
+    re_project_close(p);
+    /* the clip after kept to its file's start */
+    p = re_project_new();
+    re_project_add(p, numbered, -1);
+    re_project_split(p, 20);
+    re_project_split(p, 40);
+    re_project_set_in_out(p, 2, 2, 36);
+    CHECK(re_project_slide(p, 1, -10) == 1 && !strcmp(layout(p), "c18 c20 c37"), "slide: to the next's file start: %s",
+          layout(p));
+    re_project_close(p);
+}
+
 /* ---- fx.c: Blur, Sharpen, Vignette, Mirror and Border */
 static void more_effects(const char *ramp_clip, const char *b, const char *out)
 {
@@ -4962,6 +5035,7 @@ int main(int argc, char **argv)
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);
     rolls(n, b);
+    slips(n);
     copy_paste(a, argv[9], argv[11]);
     speeds(n, argv[9], argv[12], a, out);
     render_previews(a, b, n, argv[12], out);

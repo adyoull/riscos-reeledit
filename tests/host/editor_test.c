@@ -829,6 +829,7 @@ static void next(int p)
 
 static char saved_layout[256];
 static int menus_mark;
+static int sl_in, sl_len; /* (slip and slide) */
 static int plots_mark, ovd_mark, ssb_mark, closes_mark, pos_mark, pos_min = 1000, mark, scroll_mark, rec, th, wr;
 
 static int script(int *b, int mask)
@@ -3652,6 +3653,95 @@ static int script(int *b, int mask)
         re_item it;
         re_project_item(re_test_project(), 0, &it);
         CHECK(it.length == rec / 2 - 3, "roll: one F8 for the drag: %d long (%d)", it.length, rec / 2 - 3);
+        /* ---- slip (Ctrl) and slide (Shift): a clip's middle dragged ---- */
+        sl_in = it.in;
+        sl_len = it.length;
+        wr = re_project_length(re_test_project());
+        ctrl_key = 1;
+        next(5130);
+        b[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) (it.length / 2 * tl_scale);
+        b[1] = W[1].box[3] - TL_V1_TOP - 80;
+        b[2] = 0x40; b[3] = TL; b[4] = -1;
+        return 6;
+    }
+    case 5130:
+        ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) ((sl_len / 2 - 4) * tl_scale);
+        ptr[1] = W[1].box[3] - 100;
+        next(5131);
+        return script(b, mask);
+    case 5131: {
+        re_item it;
+        re_project_item(re_test_project(), 0, &it);
+        if (it.in == sl_in + 4 && !re_test_busy()) {
+            CHECK(it.length == sl_len && it.start == 0 && re_project_length(re_test_project()) == wr,
+                  "slip (Ctrl-drag): %d long (%d), the project %d (%d)", it.length, sl_len,
+                  re_project_length(re_test_project()), wr);
+            ctrl_key = 0;
+            next(5132);
+            return 7; /* the drag ends */
+        }
+        if (fake_cs - phase_cs > 100)
+            fail_quit("slip: a Ctrl-drag 4 frames left: in %d, not %d", it.in, sl_in + 4);
+        return nulls ? 0 : (fail_quit("null events masked while slipping"), 0);
+    }
+    case 5132:
+        if (nulls)
+            return 0;
+        next(5133);
+        return key_to(b, TL, 0x188); /* F8 */
+    case 5133: {
+        if (nulls)
+            return 0;
+        re_item it, one;
+        re_project_item(re_test_project(), 0, &it);
+        CHECK(it.in == sl_in, "slip: one F8 for the drag: in %d (%d)", it.in, sl_in);
+        re_project_item(re_test_project(), 1, &one);
+        CHECK(re_project_items(re_test_project()) >= 3 && !one.gap && !one.mix, "slide: no clip between two items");
+        sl_in = one.in;
+        sl_len = one.start; /* (its start, this time) */
+        shift_key = 1;
+        next(5134);
+        b[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) ((one.start + one.length / 2) * tl_scale);
+        b[1] = W[1].box[3] - TL_V1_TOP - 80;
+        b[2] = 0x40; b[3] = TL; b[4] = -1;
+        return 6;
+    }
+    case 5134: {
+        re_item one;
+        re_project_item(re_test_project(), 1, &one);
+        ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) ((sl_len + one.length / 2 + 3) * tl_scale);
+        ptr[1] = W[1].box[3] - 100;
+        next(5135);
+        return script(b, mask);
+    }
+    case 5135: {
+        re_item it, zero;
+        re_project_item(re_test_project(), 1, &it);
+        re_project_item(re_test_project(), 0, &zero);
+        if (it.start == sl_len + 3 && !re_test_busy()) {
+            CHECK(it.in == sl_in && zero.length == sl_len + 3 && re_project_length(re_test_project()) == wr,
+                  "slide (Shift-drag): in %d (%d), the first %d long (%d), the project %d (%d)", it.in, sl_in,
+                  zero.length, sl_len + 3, re_project_length(re_test_project()), wr);
+            shift_key = 0;
+            next(5136);
+            return 7;
+        }
+        if (fake_cs - phase_cs > 100)
+            fail_quit("slide: a Shift-drag 3 frames right: at %d, not %d", it.start, sl_len + 3);
+        return nulls ? 0 : (fail_quit("null events masked while sliding"), 0);
+    }
+    case 5136:
+        if (nulls)
+            return 0;
+        next(5137);
+        return key_to(b, TL, 0x188); /* F8 */
+    case 5137: {
+        if (nulls)
+            return 0;
+        re_item it;
+        re_project_item(re_test_project(), 1, &it);
+        CHECK(it.start == sl_len, "slide: one F8 for the drag: at %d (%d)", it.start, sl_len);
+        re_project_item(re_test_project(), 0, &it);
         /* ---- speed: the context menu's Speed > 200%, Reversed; F8 ---- */
         mark = it.length;
         wr = re_project_length(re_test_project());
@@ -4261,6 +4351,14 @@ static int script(int *b, int mask)
         CHECK(re_test_pointer() == PTR_MOVE && pointer_shape == 2 && pointers_defined > 0,
               "over a clip's middle: shape %d (OS_Byte 106 %d, %d defined) layout %s mid %d scale %g", re_test_pointer(), pointer_shape,
               pointers_defined, layout(), mark2_reports, tl_scale);
+        shift_key = 1; /* (a slide) */
+        next(5138);
+        return 0;
+    case 5138:
+        if (re_test_pointer() != PTR_ROLL && fake_cs - phase_cs < 50)
+            return 0;
+        CHECK(re_test_pointer() == PTR_ROLL, "over a clip's middle with Shift: shape %d", re_test_pointer());
+        shift_key = 0;
         ptr[0] = W[1].box[0] - W[1].scroll_x + 16 + (int) (mark * tl_scale) - 3;
         next(5072);
         return 0;

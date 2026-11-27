@@ -16,7 +16,9 @@
  *     shows the frame at the edge); with Ctrl, rolls the cut there (the
  *     clips either side trimmed together, nothing else moving);
  *   - a clip's middle moves it (a line shows where it'll go, at the cut
- *     nearest the pointer);
+ *     nearest the pointer); with Ctrl, slips it (the part of its file it
+ *     shows, slip.c); with Shift, slides it (along between its
+ *     neighbours, which are trimmed to make room);
  *   - the white mark at the bottom of a cut makes a dissolve there, as long
  *     as the drag;
  *   - a dissolve's ends make it longer or shorter;
@@ -102,7 +104,7 @@ static int audio_rows(void)
    a clip's fade in or out made longer or shorter (from its handle at the
    top of the clip) */
 enum { DRAG_NONE, DRAG_SCRUB, DRAG_IN, DRAG_OUT, DRAG_MOVE, DRAG_DISSOLVE, DRAG_MIX_IN, DRAG_MIX_OUT, DRAG_FADE_IN,
-       DRAG_FADE_OUT, DRAG_OV_MOVE, DRAG_OV_IN, DRAG_OV_OUT, DRAG_AU_MOVE, DRAG_AU_IN, DRAG_AU_OUT, DRAG_ROLL };
+       DRAG_FADE_OUT, DRAG_OV_MOVE, DRAG_OV_IN, DRAG_OV_OUT, DRAG_AU_MOVE, DRAG_AU_IN, DRAG_AU_OUT, DRAG_ROLL, DRAG_SLIP, DRAG_SLIDE };
 
 static struct
 {
@@ -1146,13 +1148,24 @@ static const char *const drag_names[] = {"", "scrubbing", "trimming the start of
                                          "making a dissolve after", "dragging the start of", "dragging the end of",
                                          "fading in", "fading out", "moving overlay", "trimming the start of overlay",
                                          "trimming the end of overlay", "moving sound", "trimming the start of sound",
-                                         "trimming the end of sound", "rolling the cut after"};
+                                         "trimming the end of sound", "rolling the cut after", "slipping",
+                                         "sliding"};
+
+static int key_down(int key)
+{
+    _kernel_swi_regs r;
+    r.r[0] = 121; r.r[1] = key ^ 0x80; /* OS_Byte 121: the key down? */
+    return !ro_swi(OS_Byte, &r) && (r.r[1] & 0xFF) == 0xFF;
+}
 
 static int ctrl_down(void)
 {
-    _kernel_swi_regs r;
-    r.r[0] = 121; r.r[1] = 1 ^ 0x80; /* OS_Byte 121: Ctrl down? */
-    return !ro_swi(OS_Byte, &r) && (r.r[1] & 0xFF) == 0xFF;
+    return key_down(1);
+}
+
+static int shift_down(void)
+{
+    return key_down(0);
 }
 
 /* While dragging, the Viewer shows a frame (the edge trimmed, a fade's or
@@ -1271,6 +1284,9 @@ static void drag_start(int f, int wx, int wy, int *b, int *st)
             i = before;
         }
     }
+    /* a clip's middle with Ctrl: slipped; with Shift: slid */
+    if (mode == DRAG_MOVE && !it.gap && !it.mix && (ctrl_down() || shift_down()))
+        mode = ctrl_down() ? DRAG_SLIP : DRAG_SLIDE;
     app_set_speed(0);
     T.d_item = i;
     T.d_in = it.in;
@@ -1296,6 +1312,8 @@ static void drag_start(int f, int wx, int wy, int *b, int *st)
     re_project_begin(A.proj); /* (one undo for the whole drag) */
     if (mode == DRAG_IN || mode == DRAG_OUT || mode == DRAG_ROLL)
         app_seek(mode == DRAG_IN ? it.start : it.start + it.length - 1);
+    else if (mode == DRAG_SLIP || mode == DRAG_SLIDE)
+        app_seek(it.start);
     else if (mode == DRAG_MIX_IN || mode == DRAG_MIX_OUT)
         show_dissolve(i);
     if (mode == DRAG_DISSOLVE)
@@ -1345,6 +1363,20 @@ static void drag_tick(int f)
             app_edited_dragging();
             if (!re_project_item(A.proj, T.d_item, &it))
                 show_later(it.start + it.length - 1);
+        }
+        break;
+    case DRAG_SLIP: /* (the picture follows the pointer: dragged right, earlier frames come in) */
+        if (!re_project_item(A.proj, T.d_item, &it) && re_project_slip(A.proj, T.d_item, T.d_in - delta - it.in)) {
+            app_edited_dragging();
+            show_later(it.start);
+        }
+        break;
+    case DRAG_SLIDE:
+        if (!re_project_item(A.proj, T.d_item, &it)
+            && re_project_slide(A.proj, T.d_item, T.d_start + delta - it.start)) {
+            app_edited_dragging();
+            if (!re_project_item(A.proj, T.d_item, &it))
+                show_later(it.start);
         }
         break;
     case DRAG_DISSOLVE: { /* (as long as the pointer has come from the cut, either way) */
@@ -1641,8 +1673,8 @@ const char *tl_help(int screen_y)
     if (wy < TRACK_BOTTOM - 4 && audio_row(wy) >= 0)
         return "These are the audio tracks: music and sound effects.|MDrop sound here (one dropped where another "
                "plays goes on the track below); drag one to move it, its ends to trim it; Menu over it for its sound.";
-    return "This is V1: the clips.|MClick a clip to select it; drag its edge to trim it (with Ctrl: roll the "
-           "cut), its middle to move it.|MMenu over a clip gives its effects.|MCtrl and the wheel zoom.";
+    return "This is V1: the clips.|MDrag a clip's edge to trim it (Ctrl: roll the cut), its middle to move it "
+           "(Ctrl: slip, Shift: slide).|MMenu gives its effects.|MCtrl and the wheel zoom.";
 }
 
 void tl_title(void)
@@ -1720,7 +1752,7 @@ static int shape_at(int wx, int wy)
         if (mode == DRAG_NONE)
             return PTR_DEFAULT;
         if (mode == DRAG_MOVE)
-            return PTR_MOVE;
+            return ctrl_down() || shift_down() ? PTR_ROLL : PTR_MOVE;
         if ((mode == DRAG_IN || mode == DRAG_OUT) && ctrl_down())
             return PTR_ROLL;
         return PTR_TRIM;
