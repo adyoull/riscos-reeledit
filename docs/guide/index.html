@@ -749,6 +749,8 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <p>Press <kbd>F3</kbd> or click <b>Save</b>. The first time, you get the usual Save as box: drag its icon to a Filer window, or type a full file name and press Return. After that, <kbd>F3</kbd> saves to the same file. To save under a different name, choose <b>File &gt; Save as…</b>.</p>
 <figure><img src="images/save-as.png" alt="The Save as box"><figcaption>The Save as box.</figcaption></figure>
 <p>Projects are saved as MLT XML files (filetype XML). The Viewer's title bar shows the project's full path, with a star (*) after it if there are unsaved changes.</p>
+<h4>Snapshots</h4>
+<p>Before you try something drastic, choose <b>File &gt; Save a snapshot</b>. ReelEdit keeps a copy of the project as it is now beside its file, named after it with a number: <code>Holiday-1</code>, then <code>Holiday-2</code> and so on. Your project itself isn't saved by this. If you change your mind later, open the snapshot (drag it to ReelEdit's icon, or double-click it) and carry on from there. The project has to have been saved once first, so the snapshot has somewhere to go.</p>
 <h4>Autosave</h4>
 <p>When you have unsaved changes, ReelEdit keeps a backup copy of the project in <code>&lt;Choices$Write&gt;.ReelEdit.Autosave</code> (usually inside <code>!Boot.Choices</code>), updated at most every 30 seconds. It's deleted when you save, close the editor or quit. So if it's still there next time, ReelEdit didn't close properly, perhaps because of a crash or a power cut.</p>
 <h4>Recovering a project</h4>
@@ -898,12 +900,12 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <tr><td>Drag</td><td>Its bottom right corner</td><td>Make it bigger or smaller</td></tr>
 </table>
 <h4>The menus</h4>
-<figure><img src="images/file-menu.png" alt="File menu"><figcaption>File: New, Save, Save as…, Export…, saving the frame at the playhead as a PNG or a sprite, and saving the titles as subtitles.</figcaption></figure>
+<figure><img src="images/file-menu.png" alt="File menu"><figcaption>File: New, Save, Save as…, Export…, saving the frame at the playhead as a PNG or a sprite, saving the titles as subtitles, and saving a snapshot.</figcaption></figure>
 <figure><img src="images/play-menu.png" alt="Play menu"><figcaption>Play: playing, the marks, render previews, and markers.</figcaption></figure>
 <figure><img src="images/view-menu.png" alt="View menu"><figcaption>View: zoom, Attach the Timeline, Snapping, Viewer size, Clips…, Use proxies and Inspector. (This picture was taken before the Inspector was added.)</figcaption></figure>
 <figure><img src="images/info-window.png" alt="Video information"><figcaption>Video information, from the main menu or a clip's menu: details of the selected clip and of the project.</figcaption></figure>
 
-<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test79). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
+<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test80). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
 </main>
 </body>
 </html>

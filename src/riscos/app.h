@@ -374,6 +374,7 @@ void sb_open(int x, int y);    /* as a menu, at x, y */
 enum { SB_PROJECT, SB_FRAME_PNG, SB_FRAME_SPRITE, SB_SUBTITLES };
 void sb_open_frame(int x, int y, int sprite); /* File > Save frame as PNG (0) or as a sprite (1) */
 void sb_open_subtitles(int x, int y);         /* File > Save subtitles as SRT (the titles) */
+void sb_snapshot(void);                       /* File > Save a snapshot (a copy beside the project's file) */
 int sb_window(void);
 void sb_click(int *block);
 void sb_key(int *block);

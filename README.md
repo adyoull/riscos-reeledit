@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test79), and
+These are in the test versions after Beta 3 (0.3-test57 to test80), and
 in the User Guide:
 
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
@@ -34,6 +34,7 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **Snapshots** (File > Save a snapshot): a copy of the project kept beside it.
 - **Full screen** (F11) and a **Keys and mouse** list in the menu.
 - **Detach the sound** (Clip > Sound) to move a clip's sound on its own.
 - **Slip and slide**: Ctrl-drag or Shift-drag the middle of a clip.

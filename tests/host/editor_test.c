@@ -2989,9 +2989,20 @@ static int script(int *b, int mask)
             return nulls ? 0 : 1;
         CHECK(strstr(all_text, "H.264") && !strstr(all_text, "play, stop"), "Video information after the keys: \"%.300s\"",
               all_text);
+        mark = reports;
+        remove("-1");
+        next(5162);
+        b[0] = 0; b[1] = 7; b[2] = -1; /* File > Save a snapshot: not saved yet */
+        return 9;
+    case 5162: {
+        FILE *f = fopen("-1", "r");
+        CHECK(reports == mark + 1 && !f, "a snapshot of an unsaved project: %d reports, a file %d", reports - mark, !!f);
+        if (f)
+            fclose(f), remove("-1");
         next(67);
         b[0] = 3; b[1] = 3; b[2] = -1; /* View > Attach the Timeline: off */
         return 9;
+    }
     case 67:
         mark = W[0].box[0];
         next(68);
@@ -3035,8 +3046,40 @@ static int script(int *b, int mask)
             return 0;
         CHECK(!strcmp(layout(), "c30 c20 c55"), "S at 50 (zoomed in): %s", layout());
         CHECK(strstr(re_test_title(), " *") != NULL, "no star after a change: \"%s\"", re_test_title());
+        /* ---- File > Save a snapshot, twice: Name-1, Name-2 beside it; the project still unsaved ---- */
+        mark = reports;
+        next(5170);
+        b[0] = 0; b[1] = 7; b[2] = -1; /* File > Save a snapshot */
+        return 9;
+    case 5170: {
+        char name[320], x[4096] = "";
+        snprintf(name, sizeof(name), "%s-1", typed_path);
+        FILE *f = fopen(name, "r");
+        if (f) {
+            x[fread(x, 1, sizeof(x) - 1, f)] = 0;
+            fclose(f);
+        }
+        CHECK(reports == mark + 1 && strstr(x, "<tractor") && re_project_modified(re_test_project()),
+              "a snapshot: %d reports, %s %s, title \"%s\"", reports - mark, name, x[0] ? "made" : "not made",
+              re_test_title());
+        next(5171);
+        b[0] = 0; b[1] = 7; b[2] = -1; /* again */
+        return 9;
+    }
+    case 5171: {
+        char name[320];
+        snprintf(name, sizeof(name), "%s-2", typed_path);
+        FILE *f = fopen(name, "r");
+        CHECK(f && reports == mark + 2, "a second snapshot: %s %s", name, f ? "made" : "not made");
+        if (f)
+            fclose(f);
+        remove(name);
+        snprintf(name, sizeof(name), "%s-1", typed_path);
+        remove(name);
+        filetypes_set -= 2; /* (the snapshots' &F80s: the count's the saves') */
         next(30);
         return key(b, 0x183); /* F3 again: the box with the saved name */
+    }
     case 30:
         CHECK(savebox_opens == 1, "F3 opened the box with somewhere to save");
         CHECK(!strstr(re_test_title(), " *"), "F3 didn't save to %s: \"%s\"", typed_path, re_test_title());

@@ -13,6 +13,9 @@
  * (still.h) or a 32bpp sprite (sprites.h), its filetype set.
  * File > Save subtitles as SRT opens it for the titles, written as a
  * SubRip text file (re_project_subtitles_write).
+ * File > Save a snapshot keeps a copy of the project as it is now beside
+ * its file ("Name-1", "Name-2"...: the first free), the project itself
+ * left as it was (sb_snapshot); open one to go back to it.
  *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
@@ -211,6 +214,39 @@ void sb_open_subtitles(int x, int y)
         return;
     snprintf(B.name, sizeof(B.name), "%s", "Subtitles/srt");
     open_box(x, y);
+}
+
+void sb_snapshot(void)
+{
+    char name[300], unix_name[512], t[400];
+    _kernel_swi_regs r;
+    if (!A.proj)
+        return;
+    if (!A.path[0]) {
+        app_report("Save the project first: a snapshot is kept beside its file.");
+        return;
+    }
+    int n = 1;
+    for (; n < 1000; n++) { /* (the first name not there) */
+        snprintf(name, sizeof(name), "%s-%d", A.path, n);
+        FILE *f = fopen(app_mlt_name(name, unix_name, sizeof(unix_name)), "rb");
+        if (!f)
+            break;
+        fclose(f);
+    }
+    if (n >= 1000 || re_project_save_copy(A.proj, app_mlt_name(name, unix_name, sizeof(unix_name))) < 0) {
+        snprintf(t, sizeof(t), "The snapshot couldn't be saved as %.300s.", name);
+        app_report(t);
+        return;
+    }
+    r.r[0] = 18; /* OS_File 18: set the filetype */
+    r.r[1] = (intptr_t) name;
+    r.r[2] = FILETYPE_MLT;
+    ro_swi(OS_File, &r);
+    app_log("snapshot saved as %s", name);
+    snprintf(t, sizeof(t), "A snapshot of the project as it is now is saved as %.40s-%d. To go back to it, open it.",
+             leaf_of(A.path), n);
+    app_report(t);
 }
 
 /* The titles saved as SubRip to a full RISC OS name: 0, or -1 (said) */
