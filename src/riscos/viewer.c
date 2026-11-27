@@ -1492,7 +1492,7 @@ static MENU(6) m_file = {"File", 7, 2, 7, 0, 420, 44, 0,
                           {0x80, -1, IT("Save frame as sprite...")}}};
 /* (the Edit menu's items: E_ */
 enum { E_UNDO, E_REDO, E_CUT, E_COPY, E_PASTE, E_SPLIT, E_TRIM_START, E_TRIM_END, E_ROLL, E_DISSOLVE, E_FADE_IN,
-       E_FADE_OUT, E_DELETE, E_DELETE_GAP, E_EXTRACT, E_LIFT, E_CLEAR, E_TITLE, E_FREEZE, E_FILL, E_COUNT, E_NORMALISE, E_RIPPLE, E_N };
+       E_FADE_OUT, E_DELETE, E_DELETE_GAP, E_EXTRACT, E_LIFT, E_CLEAR, E_TITLE, E_FREEZE, E_FILL, E_COUNT, E_NORMALISE, E_DUCK, E_RIPPLE, E_N };
 static MENU(E_N) m_edit = {"Edit", 7, 2, 7, 0, 520, 44, 0,
                          {{0, -1, IT("Undo                     F8")}, {2, -1, IT("Redo                     F9")},
                           {0, -1, IT("Cut                      ^X")}, {0, -1, IT("Copy                     ^C")},
@@ -1508,7 +1508,8 @@ static MENU(E_N) m_edit = {"Edit", 7, 2, 7, 0, 520, 44, 0,
                           {0, -1, IT("New title...              T")},
                           {0, -1, IT("Freeze the frame          F")}, {0, -1, IT("Colour clip at the playhead")},
                           {2, -1, IT("Countdown at the playhead")},
-                          {2, -1, IT("Normalise all the sound")},
+                          {0, -1, IT("Normalise all the sound")},
+                          {2, -1, IT("Duck the music under speech")},
                           {0x80, -1, IT("Ripple all tracks")}}};
 static char play_item[24] = "Play           Space";
 static char marker_item[32] = "Add a marker       M";
@@ -1844,6 +1845,15 @@ static void menu_select(int *b)
         case E_FILL: colour_clip(); break;
         case E_COUNT: countdown(); break;
         case E_NORMALISE: in_normalise_all(); break;
+        case E_DUCK: {
+            int n = A.proj ? re_project_duck_all(A.proj, RE_DUCK_DB, RE_DUCK_THRESHOLD) : 0;
+            app_log("ducked %d sounds", n);
+            if (n)
+                app_edited();
+            else
+                app_report("Nothing to duck: put music on an audio track under clips with sound.");
+            break;
+        }
         case E_RIPPLE:
             A.no_ripple = !A.no_ripple;
             if (A.proj)

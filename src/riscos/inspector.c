@@ -46,7 +46,7 @@ enum { C_LOOK = 1, C_BRIGHTNESS, C_CONTRAST, C_SATURATION, C_WARMTH, C_MIDTONES,
        F_PAN, F_RUMBLE, F_VOICE, F_GATE, F_NORMAL, /* (F_: the sound's clean-up, of whatever is selected) */
        T_TABS, M_MOTION, M_AMOUNT, C_FILL, W_KIND, W_SOFT, W_REVERSE, C_EFFECT, O_KEY, O_TOL, P_LOUD,
        O_KEYS, O_KEYNEXT, O_KEYDEL, V_KEYS, V_KEYNEXT, V_KEYDEL,
-       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET, C_LUTMIX, C_LUTOFF };
+       M_ROTATE, M_TURN, M_CROPL, M_CROPR, M_CROPT, M_CROPB, M_FRESET, C_LUTMIX, C_LUTOFF, V_DUCK };
 
 typedef struct
 {
@@ -189,6 +189,8 @@ static int vkey_rows(control *c, int n, int slider)
         else
             n = add(c, n, K_TEXT, 0, "", 0, 0, 0, "Move the Volume to put a key here.");
     }
+    if (kind == RE_SOUND_AUDIO) /* (music: brought down under the clips' sound, as keys) */
+        n = add(c, n, K_BUTTON, V_DUCK, "", 0, 0, 0, "Duck under the clips' sound");
     return n;
 }
 
@@ -794,6 +796,17 @@ static int set(int id, int value)
         done = re_project_set_motion(A.proj, A.sel, &m);
         break;
     }
+    case V_DUCK: {
+        int kind, track, i, start, length;
+        if (sound_of(&kind, &track, &i, &start, &length) || kind != RE_SOUND_AUDIO)
+            return 0;
+        int runs = re_project_duck(A.proj, track, i, RE_DUCK_DB, RE_DUCK_THRESHOLD);
+        app_log("inspector: ducked under %d stretches of the clips' sound", runs);
+        if (runs == 0)
+            app_report("There's no sound on V1 under this one to duck it under.");
+        done = runs > 0;
+        break;
+    }
     case C_LUTMIX: case C_LUTOFF: {
         char lut[1024];
         int strength;
@@ -1227,7 +1240,7 @@ void in_click(int *b)
         normalise();
         break;
     case C_MUTE: case O_MUTE: case A_MUTE: case F_RUMBLE: case F_VOICE: case F_GATE: case W_REVERSE:
-    case M_TURN: case M_FRESET: case C_LUTOFF:
+    case M_TURN: case M_FRESET: case C_LUTOFF: case V_DUCK:
         if (set(k->id, 0)) {
             app_log("inspector: %s", k->label);
             app_edited();

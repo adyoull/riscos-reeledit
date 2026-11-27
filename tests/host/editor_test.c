@@ -4533,7 +4533,7 @@ static int script(int *b, int mask)
     }
     case 5123:
         next(5124);
-        b[0] = 1; b[1] = 22; b[2] = -1; /* Edit > Ripple all tracks */
+        b[0] = 1; b[1] = 23; b[2] = -1; /* Edit > Ripple all tracks */
         return 9;
     case 5124:
         CHECK(!re_project_ripple_all(re_test_project()), "Edit > Ripple all tracks: still on");
@@ -4542,12 +4542,39 @@ static int script(int *b, int mask)
         return 6;
     case 5125:
         next(5126);
-        b[0] = 1; b[1] = 22; b[2] = -1; /* again: on */
+        b[0] = 1; b[1] = 23; b[2] = -1; /* again: on */
         return 9;
-    case 5126:
+    case 5126: {
         CHECK(re_project_ripple_all(re_test_project()), "Edit > Ripple all tracks again: still off");
+        /* music under the clips' sound: Edit > Duck the music under speech */
+        int k = -1, i = -1;
+        mark = re_project_audio_add(re_test_project(), "tone880.wav", 5, 0, &k, &i);
+        mark2_reports = k * 1000 + i;
+        app_edited();
+        next(5127);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    }
+    case 5127:
+        next(5128);
+        b[0] = 1; b[1] = 22; b[2] = -1; /* Edit > Duck the music under speech */
+        return 9;
+    case 5128: {
+        if (nulls)
+            return 0;
+        re_vkey keys[RE_VKEYS];
+        int k = mark2_reports / 1000, i = mark2_reports % 1000;
+        int n = re_project_vkeys(re_test_project(), RE_SOUND_AUDIO, k, i, keys, RE_VKEYS);
+        int low = 0;
+        for (int j = 0; j < n; j++)
+            low |= keys[j].db == RE_DUCK_DB;
+        CHECK(mark == 0 && n >= 2 && low, "Edit > Duck the music: %d keys, none at %d dB", n, RE_DUCK_DB);
+        re_project_undo(re_test_project()); /* (the ducking, then the sound: as they were) */
+        re_project_undo(re_test_project());
+        app_edited();
         next(270);
         return key_to(b, TL, 0x18D);
+    }
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
         if (nulls)
             return 0;

@@ -606,13 +606,23 @@ typedef struct
 {
     int frame, db; /* (dB: -60 to +12) */
 } re_vkey;
-#define RE_VKEYS 32
+#define RE_VKEYS 256
 int re_project_vkeys(re_project *p, int kind, int track, int i, re_vkey *k, int max); /* their number (in order) */
 int re_project_vkey_set(re_project *p, int kind, int track, int i, int frame, int db); /* 1 changed, 0 not */
 int re_project_vkey_remove(re_project *p, int kind, int track, int i, int frame);      /* 1 removed, 0 not */
 int re_project_vkeys_clear(re_project *p, int kind, int track, int i);                 /* 1 cleared, 0 none */
 /* Its level at a frame from its start: its keyframes', or its flat volume */
 int re_project_vkey_level(re_project *p, int kind, int track, int i, int frame);
+/* Ducking (duck.c): an audio track's sound brought down by duck_db (dB)
+   while V1's sound is over threshold_db, as its volume keyframes (its own
+   replaced; one undo): the runs of speech found (0: none, keys cleared),
+   or -1. All the audio tracks' sounds: how many were ducked. V1's sound
+   level (dB, its loudest sample) at each of n frames from a frame: 0, -1. */
+int re_project_duck(re_project *p, int track, int i, int duck_db, int threshold_db);
+int re_project_duck_all(re_project *p, int duck_db, int threshold_db);
+int re_project_v1_levels(re_project *p, int from, int n, float *db);
+#define RE_DUCK_DB (-12)
+#define RE_DUCK_THRESHOLD (-35)
 
 /* ---- markers (markers.c): named places on the timeline, saved with the
    project and undone with it; a marker marks a frame of the project, not a

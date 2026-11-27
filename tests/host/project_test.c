@@ -3252,6 +3252,60 @@ static void meters(void)
     CHECK(l == RE_METER_FLOOR && r == RE_METER_FLOOR, "meters: nothing there: %.2f %.2f", l, r);
 }
 
+/* ---- ducking (duck.c): V1 silent, then sound, then silent; the music
+   under it brought down 12 dB over the sound with ramps, as keyframes;
+   again: the same (keys replaced); one undo; all the tracks at once ---- */
+static void ducking(const char *quiet_clip, const char *sound_clip)
+{
+    re_project *p = re_project_new();
+    re_project_add(p, quiet_clip, -1);
+    re_project_add(p, sound_clip, -1);
+    re_project_add(p, quiet_clip, -1);
+    re_item it;
+    re_project_item(p, 1, &it);
+    int k = -1, i = -1;
+    re_project_audio_add(p, "music10.wav", 0, 0, &k, &i);
+    float db[3];
+    re_project_v1_levels(p, 30, 1, &db[0]);
+    re_project_v1_levels(p, it.start + 20, 1, &db[1]);
+    re_project_v1_levels(p, it.start + it.length + 20, 1, &db[2]);
+    CHECK(db[0] < -80 && db[1] > -30 && db[2] < -80, "ducking: V1's levels %.1f %.1f %.1f", db[0], db[1], db[2]);
+    int runs = re_project_duck(p, k, i, RE_DUCK_DB, RE_DUCK_THRESHOLD);
+    int before = re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, it.start - 20);
+    int during = re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, it.start + it.length / 2);
+    int after = re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, it.start + it.length + 20);
+    int ramp = re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, it.start - 4); /* (half way down) */
+    re_vkey keys[RE_VKEYS];
+    int n = re_project_vkeys(p, RE_SOUND_AUDIO, k, i, keys, RE_VKEYS);
+    CHECK(runs == 1 && n == 4 && before == 0 && during == -12 && after == 0 && ramp < 0 && ramp > -12,
+          "ducking: %d runs, %d keys: before %d, during %d, after %d, ramp %d", runs, n, before, during, after, ramp);
+    CHECK(keys[1].frame == it.start && keys[2].frame == it.start + it.length - 1, "ducking: down at %d to %d",
+          keys[1].frame, keys[2].frame);
+    CHECK(re_project_duck(p, k, i, RE_DUCK_DB, RE_DUCK_THRESHOLD) == 1
+              && re_project_vkeys(p, RE_SOUND_AUDIO, k, i, keys, RE_VKEYS) == 4,
+          "ducking again: not the same");
+    re_project_undo(p); /* (the second made no change: no undo point of its own) */
+    CHECK(re_project_vkeys(p, RE_SOUND_AUDIO, k, i, keys, RE_VKEYS) == 0 && re_project_audio_count(p, k) == 1,
+          "ducking: not undone in one");
+    re_project_audio_add(p, "tone880.wav", it.start + 10, 0, &k, &i); /* (a second track's, under the sound) */
+    int all = re_project_duck_all(p, -20, RE_DUCK_THRESHOLD);
+    CHECK(all == 2 && re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, 20) == -20, "ducking all: %d sounds, %d dB (%d %d)",
+          all, re_project_vkey_level(p, RE_SOUND_AUDIO, k, i, 20), k, i);
+    re_project_undo(p);
+    CHECK(re_project_vkeys(p, RE_SOUND_AUDIO, k, i, keys, RE_VKEYS) == 0, "ducking all: not undone in one");
+    re_project_close(p);
+    /* a short pause in the speech (0.4 s) kept down; a long one (1.2 s) let up */
+    for (int gap = 10; gap <= 30; gap += 20) {
+        p = re_project_new();
+        re_project_add(p, sound_clip, -1);
+        re_project_remove_range(p, 30, 30 + gap - 1, 0); /* (lifted: a gap) */
+        re_project_audio_add(p, "music10.wav", 0, 0, &k, &i);
+        runs = re_project_duck(p, k, i, RE_DUCK_DB, RE_DUCK_THRESHOLD);
+        CHECK(runs == (gap < 15 ? 1 : 2), "ducking: a pause of %d frames: %d runs", gap, runs);
+        re_project_close(p);
+    }
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4688,6 +4742,7 @@ int main(int argc, char **argv)
     shapes(a, argv[13], out);
     ripple_all(a, argv[11], "tone880.wav");
     meters();
+    ducking(b, argv[9]);
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

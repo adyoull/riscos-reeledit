@@ -499,6 +499,10 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <li><b>Normalise the level</b> sets the Volume so that the loud parts come to just below the top. It works from the waveform, so wait for that to be drawn first.</li>
 </ul>
 <p>To even out a whole film, choose <b>Edit &gt; Normalise all the sound</b>. That does every clip and every sound on the audio tracks in one go, and one Undo puts them all back.</p>
+<h4>Ducking: music under speech</h4>
+<p>Music on an audio track usually needs to come down while people are talking, and back up between. ReelEdit can do this for you: select the music and click <b>Duck under the clips' sound</b> on the Inspector's Sound page, or choose <b>Edit &gt; Duck the music under speech</b> to do every sound on the audio tracks at once.</p>
+<p>ReelEdit listens to the sound of the clips on V1. Wherever it's louder than a quiet murmur, the music falls by 12 dB over a third of a second, and it rises again a third of a second after the talking stops. Short pauses (under about half a second) keep it down, so it doesn't bob up between words.</p>
+<p>The result is a set of ordinary volume keys (below), so you can see them on the Timeline and change any of them. Doing it again replaces them, and one Undo takes them away.</p>
 <h4>Changing the volume as it plays</h4>
 <p>Sometimes the level needs to change part way through: music that should dip while someone speaks, then come back up. That's what <b>volume keys</b> are for. They work on a clip's sound, a video on V2, or a sound on an audio track.</p>
 <ol>
