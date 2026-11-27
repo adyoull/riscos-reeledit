@@ -17,6 +17,9 @@ struct re_project
 {
     mlt_profile profile;
     int shape_w, shape_h;  /* a shape chosen (shape.c), or 0 */
+    int ripple_all, rippling; /* ripple.c: on; moving the other tracks now */
+    struct rp_sig *sig;    /* ripple.c: V1 before the edit (n_sig items; -1: not known) */
+    int n_sig;
     mlt_tractor tractor;   /* NULL while empty */
     mlt_playlist v1, v2;   /* V2: NULL until there's an overlay (overlay.c) */
     mlt_playlist v3;       /* the titles' track, over V2: NULL until there's a title (overlay.c) */
@@ -136,6 +139,18 @@ void rp_fit_effect(re_project *p);
 int rp_cut_framing(mlt_producer cut, re_framing *f);
 void rp_cut_set_framing(re_project *p, mlt_producer cut, const re_framing *f);
 void rp_fit_framing(re_project *p);
+/* ripple.c: V1 noted before an edit (mark), forgotten (undo), and after
+   it the other tracks and the markers moved to follow (ripple) */
+typedef struct rp_sig
+{
+    void *parent, *cut; /* (parent NULL: a gap) */
+    int in, length;
+} rp_sig;
+void rp_ripple_mark(re_project *p);
+void rp_ripple_forget(re_project *p);
+void rp_ripple(re_project *p);
+/* markers.c: all of them written (sorted here), no undo point of their own */
+void rp_markers_write(re_project *p, re_marker *all, int n);
 /* shape.c: the chosen shape put on the profile (if one was chosen) */
 void rp_apply_shape(re_project *p);
 /* cubelook.c: a cut's LUT (1: it has one), set (file NULL or "": off); the dissolves' ends given their clips' */

@@ -3142,6 +3142,84 @@ static void shapes(const char *a, const char *ramp, const char *out)
     re_project_close(p);
 }
 
+/* ---- ripple across all tracks (ripple.c): a V1 clip removed, a ripple
+   trim, a clip inserted: the overlay, the sound and the marker after the
+   point move with it, what's before stays; one undo; off: nothing moves;
+   no further than the gap ---- */
+static void ripple_all(const char *a, const char *logo, const char *tone)
+{
+    re_project *p = re_project_new();
+    re_project_add(p, a, -1);
+    re_project_add(p, a, -1);
+    re_project_add(p, a, -1);
+    re_item i0, i1, i2;
+    re_project_item(p, 0, &i0);
+    re_project_item(p, 1, &i1);
+    re_project_item(p, 2, &i2);
+    int L = i1.length;
+    re_project_set_ripple_all(p, 1);
+    int early = re_project_overlay_add(p, logo, 2, 5);           /* (before the point: stays) */
+    int late = re_project_overlay_add(p, logo, i2.start + 3, 5); /* (after it: moves) */
+    int track = -1, si = -1;
+    re_project_audio_add(p, tone, i2.start + 4, 5, &track, &si);
+    re_project_marker_add(p, i2.start + 6, "Here");
+    CHECK(early >= 0 && late >= 0 && track >= 0, "ripple all: set up");
+    re_overlay o;
+    re_audio au;
+    re_marker mk;
+    /* the middle clip removed (ripple): everything after moves back by its length */
+    CHECK(re_project_remove(p, 1, 1) == 1, "ripple all: removed");
+    re_project_overlay(p, 1, &o);
+    int late_start = o.start;
+    re_project_overlay(p, 0, &o);
+    re_project_audio(p, track, 0, &au);
+    re_project_marker(p, 0, &mk);
+    CHECK(o.start == 2 && late_start == i2.start + 3 - L && au.start == i2.start + 4 - L && mk.frame == i2.start + 6 - L,
+          "ripple all: after a removal: early %d, late %d (want %d), sound %d, marker %d", o.start, late_start,
+          i2.start + 3 - L, au.start, mk.frame);
+    re_project_undo(p);
+    re_project_overlay(p, 1, &o);
+    re_project_marker(p, 0, &mk);
+    CHECK(o.start == i2.start + 3 && mk.frame == i2.start + 6, "ripple all: undone: %d, marker %d", o.start, mk.frame);
+    /* a ripple trim (W: the second clip's end 10 frames sooner) */
+    CHECK(re_project_trim(p, i1.start + L - 10, 1) == 1, "ripple all: trimmed");
+    re_project_overlay(p, 1, &o);
+    re_project_audio(p, track, 0, &au);
+    CHECK(o.start == i2.start + 3 - 10 && au.start == i2.start + 4 - 10, "ripple all: after a trim: %d, sound %d",
+          o.start, au.start);
+    re_project_undo(p);
+    /* a clip put in at the start: everything moves on */
+    re_project_add(p, a, 0);
+    re_project_overlay(p, 0, &o);
+    int e0 = o.start;
+    re_project_overlay(p, 1, &o);
+    CHECK(e0 == 2 + i0.length && o.start == i2.start + 3 + i0.length, "ripple all: after an insert: %d, %d", e0,
+          o.start);
+    re_project_undo(p);
+    /* off: nothing moves */
+    re_project_set_ripple_all(p, 0);
+    re_project_remove(p, 1, 1);
+    re_project_overlay(p, 1, &o);
+    CHECK(re_project_overlays(p) < 2 || o.start == i2.start + 3, "ripple all off: moved to %d", o.start);
+    re_project_undo(p);
+    /* no further than the gap: an overlay over the cut stays, the one after it stops at its end */
+    re_project_set_ripple_all(p, 1);
+    re_project_overlay_remove(p, 0);
+    int over = re_project_overlay_add(p, logo, i1.start + L - 3, 6); /* (over the 2nd clip's end) */
+    re_project_overlay(p, over, &o);
+    int over_end = o.start + o.length;
+    int third = re_project_overlay_add(p, logo, i2.start + 20, 5); /* (17 after the one after the cut) */
+    re_project_remove(p, 1, 1);
+    re_overlay a0, a1, a2;
+    re_project_overlay(p, 0, &a0);
+    re_project_overlay(p, 1, &a1);
+    re_project_overlay(p, 2, &a2);
+    CHECK(third >= 0 && a0.start == i1.start + L - 3 && a1.start == over_end && a2.start == a1.start + 17,
+          "ripple all: no further than the gap: %d, %d, %d (the first ends at %d)", a0.start, a1.start, a2.start,
+          over_end);
+    re_project_close(p);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4576,6 +4654,7 @@ int main(int argc, char **argv)
     cube_luts(a, argv[13], out);
     subtitles(a);
     shapes(a, argv[13], out);
+    ripple_all(a, argv[11], "tone880.wav");
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

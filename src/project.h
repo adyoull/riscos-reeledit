@@ -39,6 +39,11 @@ typedef struct
 } re_shape;
 #define RE_SHAPES 7
 extern const re_shape re_shapes[RE_SHAPES];
+/* Ripple across all tracks (ripple.c): when an edit makes V1 longer or
+   shorter at a point, the other tracks' items and the markers after it
+   move too. Off unless set (the app sets it). */
+void re_project_set_ripple_all(re_project *p, int on);
+int re_project_ripple_all(re_project *p);
 int re_project_set_shape(re_project *p, int w, int h);
 int re_project_shape(re_project *p, int *w, int *h);
 double re_project_fps(re_project *p);

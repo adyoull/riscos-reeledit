@@ -95,6 +95,7 @@ int as_offer(void)
     }
     re_project_set_modified(p);
     A.proj = p;
+    re_project_set_ripple_all(p, !A.no_ripple);
     snprintf(A.path, sizeof(A.path), "%s", path);
     app_log("autosave: recovered (%s)", path[0] ? path : "no file");
     S.saved = 1;

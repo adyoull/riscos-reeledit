@@ -57,12 +57,11 @@ static int read_all(re_project *p, re_marker **all)
     return n;
 }
 
-/* Written back (was: how many there were), an edit: undoable */
-static void write_all(re_project *p, const re_marker *all, int n, int was)
+/* Written back (was: how many there were) */
+static void put_all(re_project *p, const re_marker *all, int n, int was)
 {
     mlt_properties pp = props(p);
     char k[64], v[16];
-    rp_checkpoint(p);
     for (int i = 0; i < was; i++) {
         static const char *const FIELDS[4] = {"text", "start", "end", "color"};
         for (int f = 0; f < 4; f++) {
@@ -81,8 +80,26 @@ static void write_all(re_project *p, const re_marker *all, int n, int was)
         snprintf(k, sizeof(k), "shotcut:markers.%d.color", i);
         mlt_properties_set(pp, k, COLOUR);
     }
+}
+
+/* Written back, an edit: undoable */
+static void write_all(re_project *p, const re_marker *all, int n, int was)
+{
+    rp_checkpoint(p);
+    put_all(p, all, n, was);
     p->state = ++p->next_state;
     p->changes++;
+}
+
+void rp_markers_write(re_project *p, re_marker *all, int n)
+{
+    for (int i = 1; i < n; i++)
+        for (int j = i; j > 0 && all[j - 1].frame > all[j].frame; j--) {
+            re_marker t = all[j];
+            all[j] = all[j - 1];
+            all[j - 1] = t;
+        }
+    put_all(p, all, n, n);
 }
 
 int re_project_markers(re_project *p)

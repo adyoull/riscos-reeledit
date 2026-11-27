@@ -4517,9 +4517,28 @@ static int script(int *b, int mask)
               W[0].box[3] - W[0].box[1]);
         shot("38-vertical");
         re_test_shape(mark, mark2_reports); /* (as it was) */
+        CHECK(re_project_ripple_all(re_test_project()), "ripple all tracks not on as standard");
+        next(5123);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    }
+    case 5123:
+        next(5124);
+        b[0] = 1; b[1] = 22; b[2] = -1; /* Edit > Ripple all tracks */
+        return 9;
+    case 5124:
+        CHECK(!re_project_ripple_all(re_test_project()), "Edit > Ripple all tracks: still on");
+        next(5125);
+        b[0] = W[0].box[0] + 50; b[1] = W[0].box[3] - 50; b[2] = 2; b[3] = VIEWER; b[4] = -1; /* Menu */
+        return 6;
+    case 5125:
+        next(5126);
+        b[0] = 1; b[1] = 22; b[2] = -1; /* again: on */
+        return 9;
+    case 5126:
+        CHECK(re_project_ripple_all(re_test_project()), "Edit > Ripple all tracks again: still off");
         next(270);
         return key_to(b, TL, 0x18D);
-    }
     case 45: /* the desktop shutting down: asked, Discard; the shutdown started again; quit */
         if (nulls)
             return 0;

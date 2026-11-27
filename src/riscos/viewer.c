@@ -919,6 +919,8 @@ void app_source_put(int overwrite)
 
 void app_edited(void)
 {
+    if (A.proj && re_project_ripple_all(A.proj) != !A.no_ripple) /* (a project however it came) */
+        re_project_set_ripple_all(A.proj, !A.no_ripple);
     edited(1);
     as_edited(); /* (a copy kept, now and then) */
 }
@@ -948,6 +950,8 @@ static void open_editor(void)
     }
     if (!A.proj) {
         A.proj = re_project_new();
+        if (A.proj)
+            re_project_set_ripple_all(A.proj, !A.no_ripple);
         A.path[0] = 0;
         A.sel = A.ov_sel = A.au_sel = -1;
         if (!A.proj) {
@@ -1194,6 +1198,8 @@ void app_load(const char *path, int filetype, int frame)
             return;
         app_log("opening the project %s (%s)", path, name);
         A.proj = re_project_open(name, 1);
+        if (A.proj)
+            re_project_set_ripple_all(A.proj, !A.no_ripple);
         if (!A.proj) {
             char t[300];
             snprintf(t, sizeof(t), "%s isn't an MLT project ReelEdit can open.", leaf(path));
@@ -1433,7 +1439,7 @@ static MENU(6) m_file = {"File", 7, 2, 7, 0, 420, 44, 0,
                           {0x80, -1, IT("Save frame as sprite...")}}};
 /* (the Edit menu's items: E_ */
 enum { E_UNDO, E_REDO, E_CUT, E_COPY, E_PASTE, E_SPLIT, E_TRIM_START, E_TRIM_END, E_ROLL, E_DISSOLVE, E_FADE_IN,
-       E_FADE_OUT, E_DELETE, E_DELETE_GAP, E_EXTRACT, E_LIFT, E_CLEAR, E_TITLE, E_FREEZE, E_FILL, E_COUNT, E_NORMALISE, E_N };
+       E_FADE_OUT, E_DELETE, E_DELETE_GAP, E_EXTRACT, E_LIFT, E_CLEAR, E_TITLE, E_FREEZE, E_FILL, E_COUNT, E_NORMALISE, E_RIPPLE, E_N };
 static MENU(E_N) m_edit = {"Edit", 7, 2, 7, 0, 520, 44, 0,
                          {{0, -1, IT("Undo                     F8")}, {2, -1, IT("Redo                     F9")},
                           {0, -1, IT("Cut                      ^X")}, {0, -1, IT("Copy                     ^C")},
@@ -1449,7 +1455,8 @@ static MENU(E_N) m_edit = {"Edit", 7, 2, 7, 0, 520, 44, 0,
                           {0, -1, IT("New title...              T")},
                           {0, -1, IT("Freeze the frame          F")}, {0, -1, IT("Colour clip at the playhead")},
                           {2, -1, IT("Countdown at the playhead")},
-                          {0x80, -1, IT("Normalise all the sound")}}};
+                          {2, -1, IT("Normalise all the sound")},
+                          {0x80, -1, IT("Ripple all tracks")}}};
 static char play_item[24] = "Play           Space";
 static char marker_item[32] = "Add a marker       M";
 static char marker_name[64]; /* (Marker's name: the writable item) */
@@ -1583,6 +1590,7 @@ void app_menu(int x, int y)
     menu_shade(&m_file.item[4].iflags, !has);
     menu_shade(&m_file.item[5].iflags, !has);
     menu_shade(&m_edit.item[E_UNDO].iflags, !A.proj || !re_project_can_undo(A.proj));
+    menu_tick(&m_edit.item[E_RIPPLE].flags, !A.no_ripple);
     menu_shade(&m_edit.item[E_REDO].iflags, !A.proj || !re_project_can_redo(A.proj));
     re_item sel;
     int clip = A.proj && A.sel >= 0 && !re_project_item(A.proj, A.sel, &sel) && !sel.gap && !sel.mix;
@@ -1783,6 +1791,12 @@ static void menu_select(int *b)
         case E_FILL: colour_clip(); break;
         case E_COUNT: countdown(); break;
         case E_NORMALISE: in_normalise_all(); break;
+        case E_RIPPLE:
+            A.no_ripple = !A.no_ripple;
+            if (A.proj)
+                re_project_set_ripple_all(A.proj, !A.no_ripple);
+            app_log("ripple all tracks: %s", A.no_ripple ? "off" : "on");
+            break;
         }
         break;
     case 2: /* Play */

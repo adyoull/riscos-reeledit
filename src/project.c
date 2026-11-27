@@ -35,6 +35,7 @@ static void fit_tractor(re_project *p)
 void rp_changed(re_project *p)
 {
     rp_relink(p);
+    rp_ripple(p); /* (before the overlays and sounds are fitted: they may move) */
     rp_fit_fades(p);
     rp_fit_sound(p);
     rp_fit_sound_fx(p);
@@ -107,6 +108,7 @@ void rp_checkpoint(re_project *p)
         return;
     push(&p->undo, &p->n_undo, rp_snapshot(p), p->state);
     drop_snaps(p->redo, &p->n_redo);
+    rp_ripple_mark(p);
 }
 
 /* An edit that didn't happen: its checkpoint dropped */
@@ -158,6 +160,7 @@ int rp_restore(re_project *p, const char *xml)
         mlt_playlist_close(old.v2);
     if (old.own_v3)
         mlt_playlist_close(old.v3);
+    rp_ripple_forget(p); /* (its V1 gone) */
     p->changes++;
     return 0;
 }
@@ -214,6 +217,7 @@ re_project *re_project_new(void)
     if (!p)
         return NULL;
     p->profile = mlt_profile_init(NULL);
+    p->n_sig = -1;
     return p;
 }
 
@@ -368,6 +372,7 @@ void re_project_close(re_project *p)
 {
     if (!p)
         return;
+    rp_ripple_forget(p);
     if (p->tractor)
         mlt_tractor_close(p->tractor);
     if (p->own_v1)

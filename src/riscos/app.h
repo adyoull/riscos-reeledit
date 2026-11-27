@@ -46,6 +46,7 @@ typedef struct
     int mark_in, mark_out; /* the I/O marks: frames (-1: none; marks.c) */
     int ov_sel;         /* the selected overlay on V2 (-1: none; not with sel) */
     int au_track, au_sel; /* the selected sound: its audio track, its index there (au_sel -1: none) */
+    int no_ripple;      /* Edit > Ripple all tracks off (on as standard: ripple.c; last: A's initialiser) */
 } re_app;
 extern re_app A;
 
