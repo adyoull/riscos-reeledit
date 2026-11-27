@@ -90,6 +90,9 @@ void re_test_crash(void);
 char *re_test_savebox_name(void);
 char *re_test_title_line(int n);
 void re_test_shape(int w, int h);
+int re_test_meter_x(int c);
+int re_test_meter_left(void);
+static int meter_playing;
 void re_test_title_settings(int *anim, int *place, char *preset, int size);
 char *re_test_export_name(void);
 void re_test_export_choices(int *format, int *size, int *quality);
@@ -979,6 +982,10 @@ static int script(int *b, int mask)
             CHECK(slept > 50, "asleep only %u cs of 100 while playing", slept);
             CHECK(ssb_bytes > (unsigned) ssb_mark && ssb_playing, "no sound given, or not playing");
             CHECK(ssb_level > 1000, "the sound given is silent (loudest %g)", ssb_level);
+            meter_playing = re_test_meter_x(0);
+            CHECK(meter_playing > re_test_meter_left() + 100 && re_test_meter_x(1) > re_test_meter_left() + 100,
+                  "the meters show no sound while playing: %d, %d (from %d)", re_test_meter_x(0), re_test_meter_x(1),
+                  re_test_meter_left());
             shot("03-playing");
             covered = 1;
             plots_mark = plots;
@@ -1036,6 +1043,8 @@ static int script(int *b, int mask)
         CHECK(plots > plots_mark && abs(sprite_middle() - grey(pos)) <= 2,
               "the stopped frame (%d) isn't drawn in the window (%d)", pos, sprite_middle());
         CHECK(ssb_closes > closes_mark && !ssb_playing, "the sound wasn't stopped and cleared");
+        CHECK(re_test_meter_x(0) < meter_playing - 40, "the meters still up when stopped: %d (%d playing)",
+              re_test_meter_x(0), meter_playing);
         next(10);
         return key(b, ' ');
     case 10:

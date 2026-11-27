@@ -30,6 +30,7 @@
 #include "menu.h"
 #include "../measure.h"
 #include "display.h"
+#include "../meter.h"
 #include "sound.h"
 
 #include <limits.h>
@@ -72,7 +73,8 @@ int __dynamic_da_max_size = 128 << 20;
 #define MIN_W  1400 /* (the toolbar's width) */
 
 enum { I_BAR, I_START, I_BACK, I_PLAY, I_FWD, I_END, I_TRACK, I_FILL, I_TIME,
-       I_SPLIT, I_DELETE, I_ZOOMOUT, I_ZOOMIN, I_SAVE, I_UNDO, I_REDO, I_SNAP, I_ZLABEL, I_FIT, N_ICONS };
+       I_SPLIT, I_DELETE, I_ZOOMOUT, I_ZOOMIN, I_SAVE, I_UNDO, I_REDO, I_SNAP, I_ZLABEL, I_FIT, I_METER_L, I_METER_R,
+       N_ICONS };
 
 typedef struct
 {
@@ -136,6 +138,9 @@ static struct
     struct { char path[256]; int filetype, frame; } queue[16];
     int queued;
     mlt_producer pl;      /* playing: the render previews' playlist the engine plays (NULL: the project) */
+    re_meter meter;       /* the sound's levels (meter.c), for the meters under the position bar */
+    unsigned meter_cs;    /* when they were last shown */
+    int meter_x[2];       /* their right ends as shown (-1: not yet) */
 } V;
 
 /* (&88 and &89: the left and right arrows of RISC OS's character set) */
@@ -360,6 +365,9 @@ static int create_window(void)
     icon_def(&w.icon[I_ZLABEL], IF_TEXT | IF_VCENT | IF_FILLED | IF_INDIR | 0x200 | IF_COL(7, 1),
              zlabel_text, (const char *) -1, sizeof(zlabel_text));
     icon_def(&w.icon[I_FIT], button, fit_text, "R5,3", sizeof(fit_text));
+    /* the meters: a bar for each channel, under the position bar (resized as the sound plays) */
+    icon_def(&w.icon[I_METER_L], IF_FILLED | IF_INDIR | IF_TEXT | IF_COL(7, 10), empty_text, (const char *) -1, 1);
+    icon_def(&w.icon[I_METER_R], IF_FILLED | IF_INDIR | IF_TEXT | IF_COL(7, 10), empty_text, (const char *) -1, 1);
     r.r[1] = (intptr_t) &w;
     if (ro_swi(Wimp_CreateWindow, &r))
         return -1;
@@ -388,9 +396,12 @@ static void layout(int vw, int vh)
     resize_icon(I_FWD, x, y0, x + W_BTN, y1); x += W_BTN + GAP;
     resize_icon(I_END, x, y0, x + W_BTN, y1);
     track_x(&tx0, &tx1);
-    resize_icon(I_TRACK, tx0, y0 + 12, tx1, y1 - 12);
+    resize_icon(I_TRACK, tx0, y0 + 20, tx1, y1 - 12);
     V.fill_x1 = tx0 + 4;
-    resize_icon(I_FILL, tx0 + 4, y0 + 16, V.fill_x1, y1 - 16);
+    resize_icon(I_FILL, tx0 + 4, y0 + 24, V.fill_x1, y1 - 16);
+    resize_icon(I_METER_L, tx0, y0 + 11, tx0, y0 + 17); /* (empty: grown as the sound plays) */
+    resize_icon(I_METER_R, tx0, y0 + 2, tx0, y0 + 8);
+    V.meter_x[0] = V.meter_x[1] = -1;
     resize_icon(I_TIME, vw - GAP - W_TIME, y0, vw - GAP, y1);
     /* the toolbar */
     y0 = -vh + GAP;
@@ -434,6 +445,8 @@ static void update_title(void)
     ro_swi(Wimp_ForceRedraw, &r);
 }
 
+static void meters_show(void);
+
 static void update_controls(int force)
 {
     char pos[24], len[24], text[64];
@@ -468,10 +481,11 @@ static void update_controls(int force)
     tx0 += 4;
     tx1 -= 4;
     fill = n > 1 ? tx0 + (int) ((double) (tx1 - tx0) * p / (n - 1)) : tx0;
+    meters_show();
     if (force || fill != V.fill_x1) {
         int old = V.fill_x1;
         V.fill_x1 = fill;
-        resize_icon(I_FILL, tx0, y0 + 16, fill, y1 - 16);
+        resize_icon(I_FILL, tx0, y0 + 24, fill, y1 - 16);
         force_redraw((old < fill ? old : fill) - 4, y0, (old > fill ? old : fill) + 4, y1);
     }
     tl_playhead(app_position());
@@ -648,7 +662,46 @@ static void sound(void *ctx, const int16_t *samples, int frames)
         re_sound_pause(V.snd, 0);
     }
     re_sound_add(V.snd, samples, frames);
+    re_meter_add(&V.meter, samples, frames, 2);
 }
+
+/* The meters: each channel's level now (what's being heard: the queue's
+   that far behind what's been added), -48 dB at the left to 0 at the
+   right; green, orange from -6 dB, red at 0 */
+static void meters_show(void)
+{
+    if (!V.win)
+        return;
+    unsigned now = ro_now_cs();
+    double dt = V.meter_cs ? (now - V.meter_cs) / 100.0 : 0, lv[2];
+    V.meter_cs = now;
+    int playing = A.e && re_engine_speed(A.e) != 0 && V.snd;
+    long long played = playing ? V.meter.total - (long long) (re_sound_queued(V.snd) * SOUND_RATE) : -1;
+    re_meter_level(&V.meter, played, playing ? dt : 1e3, &lv[0], &lv[1]);
+    int tx0, tx1, y0 = -V.vis_h + CH + GAP;
+    track_x(&tx0, &tx1);
+    for (int c = 0; c < 2; c++) {
+        double f = (lv[c] - RE_METER_FLOOR) / -RE_METER_FLOOR;
+        int x = tx0 + (int) (f * (tx1 - tx0) + 0.5);
+        if (x == V.meter_x[c])
+            continue;
+        V.meter_x[c] = x;
+        int icon = c ? I_METER_R : I_METER_L, yb = c ? y0 + 2 : y0 + 11;
+        int colour = lv[c] > -0.5 ? 11 : lv[c] > -6 ? 14 : 10; /* (red, orange, green) */
+        _kernel_swi_regs r;
+        int b[4] = {V.win, icon, colour << 28, (int) 0xF0000000u};
+        r.r[1] = (intptr_t) b;
+        ro_swi(Wimp_SetIconState, &r);
+        resize_icon(icon, tx0, yb, x, yb + 6);
+        r.r[0] = V.win; r.r[1] = tx0; r.r[2] = yb; r.r[3] = tx1; r.r[4] = yb + 6;
+        ro_swi(Wimp_ForceRedraw, &r);
+    }
+}
+
+#ifdef RE_TEST
+int re_test_meter_x(int c) { return V.meter_x[c & 1]; }
+int re_test_meter_left(void) { int a, b; track_x(&a, &b); return a; }
+#endif
 
 int app_position(void)
 {

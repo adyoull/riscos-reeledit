@@ -18,6 +18,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include "project.h"
+#include "meter.h"
 #include "scale.h"
 #include "measure.h"
 #include "media.h"
@@ -3220,6 +3221,37 @@ static void ripple_all(const char *a, const char *logo, const char *tone)
     re_project_close(p);
 }
 
+/* ---- the meters' levels (meter.c): the piece being heard, by channel;
+   mono on both; held and falling at 24 dB a second; nothing playing: the
+   floor ---- */
+static void meters(void)
+{
+    re_meter m;
+    re_meter_clear(&m);
+    int16_t loud[2 * 100], quiet[2 * 100], mono[50];
+    for (int i = 0; i < 100; i++) {
+        loud[2 * i] = (int16_t) (i == 50 ? 32767 : 100); /* (L at 0 dB) */
+        loud[2 * i + 1] = (int16_t) (i == 20 ? -16384 : 0); /* (R at -6 dB) */
+        quiet[2 * i] = quiet[2 * i + 1] = (int16_t) (i == 10 ? 1036 : 0); /* (-30 dB) */
+    }
+    for (int i = 0; i < 50; i++)
+        mono[i] = (int16_t) (i == 5 ? 3277 : 0); /* (-20 dB) */
+    re_meter_add(&m, loud, 100, 2);  /* frames 0..99 */
+    re_meter_add(&m, quiet, 100, 2); /* 100..199 */
+    re_meter_add(&m, mono, 50, 1);   /* 200..249 */
+    double l, r;
+    re_meter_level(&m, 10, 0, &l, &r);
+    CHECK(fabs(l) < 0.01 && fabs(r + 6.02) < 0.1, "meters: the first piece: %.2f %.2f", l, r);
+    re_meter_level(&m, 150, 0.5, &l, &r); /* (half a second: fallen 12 dB, still above -30) */
+    CHECK(fabs(l + 12) < 0.01 && fabs(r + 18.02) < 0.1, "meters: held and falling: %.2f %.2f", l, r);
+    re_meter_level(&m, 150, 2, &l, &r); /* (two seconds more: at the quiet piece's) */
+    CHECK(fabs(l + 30) < 0.1 && fabs(r + 30) < 0.1, "meters: the quiet piece: %.2f %.2f", l, r);
+    re_meter_level(&m, 220, 0, &l, &r);
+    CHECK(fabs(l + 20) < 0.1 && fabs(r + 20) < 0.1, "meters: mono on both: %.2f %.2f", l, r);
+    re_meter_level(&m, 9999, 10, &l, &r);
+    CHECK(l == RE_METER_FLOOR && r == RE_METER_FLOOR, "meters: nothing there: %.2f %.2f", l, r);
+}
+
 /* ---- audio tracks: tones put on them stack (a sound where one plays goes
    on the next track; where there's room, on the first); mixed with V1's;
    muted, a level, faded; moved; removed (the empty last track with it);
@@ -4655,6 +4687,7 @@ int main(int argc, char **argv)
     subtitles(a);
     shapes(a, argv[13], out);
     ripple_all(a, argv[11], "tone880.wav");
+    meters();
     audio_tracks(a, argv[9], argv[11], out);
     source_editing(a, b, n, out);
     media(n, argv[9], argv[12], a);

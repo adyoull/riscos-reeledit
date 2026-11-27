@@ -34,6 +34,7 @@ in the User Guide:
 - **Volume keys**: a clip's or a sound's level changing as it plays.
 - **Crop and turn** in the Inspector's Motion page (a quarter turn puts a
   phone's sideways video upright).
+- **Sound meters** under the Viewer's position bar while playing.
 - **Ripple all tracks**: deleting or trimming on V1 moves the overlays,
   titles, sounds and markers after it too (Edit > Ripple all tracks).
 - **Project shapes**: vertical (9:16), square, 4:5, 4:3 or 16:9, from
