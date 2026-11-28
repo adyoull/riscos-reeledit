@@ -4325,10 +4325,21 @@ static void latin1(const char *a, const char *out)
 /* ---- an encoder failing: the try stopped at once (the VideoCore's
    encoder, out of memory, failed for every frame of a 9979-frame export,
    which went on to the end) ---- */
-static int fail_send_after = -1, sends;
+static int fail_send_after = -1, sends, stall_at = -1, stalls_left, stalling;
 int __real_avcodec_send_frame(AVCodecContext *c, const AVFrame *f);
 int __wrap_avcodec_send_frame(AVCodecContext *c, const AVFrame *f)
 {
+    /* (as the VideoCore's encoder stopping part way: its message, then errors) */
+    if (stall_at >= 0 && f && c->codec_type == AVMEDIA_TYPE_VIDEO) {
+        if (c->frame_number == 0) /* (a try's first frame) */
+            sends = 0, stalling = stalls_left > 0 ? stalls_left-- : 0;
+        if (stalling && sends++ >= stall_at) {
+            if (sends == stall_at + 1)
+                av_log(NULL, AV_LOG_ERROR, "[h264_encvchiq @ %p] No packet from the VideoCore in 5 s\n", (void *) c);
+            if (sends & 1)
+                return AVERROR_EXTERNAL;
+        }
+    }
     /* (every other frame from then on: MLT's own stop, after three errors in a row, never comes, as on the Pi) */
     if (fail_send_after >= 0 && f && sends++ >= fail_send_after && (sends & 1))
         return AVERROR(EINVAL);
@@ -4372,6 +4383,18 @@ static void encoder_fails(const char *a, const char *out)
         fclose(left);
     /* (and the next try is a fresh one: it works) */
     CHECK(re_export("enc-fail.mlt", out, &es, NULL, NULL, NULL, err, sizeof(err)) == 0, "encoder: afterwards: %s", err);
+    /* the VideoCore's encoder stopping part way: tried once more (it usually works then), not twice */
+    re_export_watch_messages();
+    stall_at = 2, stalls_left = 1, sends = 0;
+    r = re_export("enc-fail.mlt", out, &es, NULL, NULL, NULL, err, sizeof(err));
+    int once = r == 0 && strstr(re_export_report(), "encoder mpeg4, ") != NULL && stalls_left == 0;
+    stall_at = 2, stalls_left = 2, sends = 0;
+    int r2 = re_export("enc-fail.mlt", out, &es, NULL, NULL, NULL, err, sizeof(err));
+    stall_at = -1;
+    re_engine_messages(NULL);
+    re_engine_messages_most(MLT_LOG_INFO, AV_LOG_VERBOSE);
+    CHECK(once && r2 < 0 && strstr(err, "No packet from the VideoCore"),
+          "encoder: a stall: once %d (%s); twice %d, \"%s\"", once, re_export_report(), r2, err);
     remove("enc-fail.mlt");
 }
 

@@ -810,7 +810,7 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <tr><td>"Its speed can't be changed"</td><td>Pictures have no speed, and you can't change the speed of a clip with a dissolve at either end. Delete the dissolve first.</td></tr>
 <tr><td>"There's no room to paste it there" (or no room for a title)</td><td>V2, the titles row and the audio tracks each need an empty stretch at the playhead, inside the project. Move the playhead, or make some room. (A title doesn't need V2 to be empty.)</td></tr>
 <tr><td>The User guide opens as a page of text, or not at all</td><td>Your computer hasn't been told to open HTML files in a web browser yet. Double-click NetSurf (it's in <code>Apps</code>) once, then try again. If HTML files open in Edit, ReelEdit tells you rather than showing the guide as text.</td></tr>
-<tr><td>Exporting is slow</td><td>Tick <b>VideoCore encoder</b> (on a Pi with the VCHIQ module), or choose a smaller size.</td></tr>
+<tr><td>Exporting is slow</td><td>Tick <b>VideoCore encoder</b> (on a Pi with the VCHIQ module), or choose a smaller size. Now and then the VideoCore's encoder stops part way through; ReelEdit then starts it again, and if it stops a second time finishes the export on the ARM, which is slower.</td></tr>
 <tr><td>ReelEdit crashed, or did something odd</td><td>After a crash, open ReelEdit again and choose <b>Recover</b>. To find out what went wrong, turn on logging from the icon bar menu (<a href="#ch2">Chapter 2</a>), do the same thing again, then look at <code>&lt;Wimp$ScrapDir&gt;.ReelEditLog</code>. Please send it to the author with your report.</td></tr>
 </table>
 
@@ -906,7 +906,7 @@ That's your first edit. Your screen should look like the picture in <a href="#ch
 <figure><img src="images/view-menu.png" alt="View menu"><figcaption>View: zoom, Attach the Timeline, Snapping, Viewer size, Clips…, Use proxies and Inspector. (This picture was taken before the Inspector was added.)</figcaption></figure>
 <figure><img src="images/info-window.png" alt="Video information"><figcaption>Video information, from the main menu or a clip's menu: details of the selected clip and of the project.</figcaption></figure>
 
-<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test83). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
+<p class="small">ReelEdit is free software (GPL version 2 or later) by Andrew Youll. This guide is for ReelEdit 0.3 Beta 3 and the test versions after it (0.3-test84). The screenshots were taken on RISC OS 5 running in the RISC OS for Linux testbed. The video in some of them is from Big Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0.</p>
 </main>
 </body>
 </html>

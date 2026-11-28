@@ -90,7 +90,10 @@ static char report[200];
    export of 9979 frames ran for minutes before it was stopped), and a
    proxy came out short but "made". Its messages (re_export_main gives
    them to child_line) are watched: on the first such line the try is
-   stopped, and the next codec tried (libx264 on the ARM). */
+   stopped, and the next codec tried (libx264 on the ARM). The VideoCore's
+   encoder stopping part way ("No packet ...") is tried once more first:
+   on a Pi 4 it happens in about one export in three, whatever else is
+   running, and the next try usually goes through (2026-11-28). */
 static struct
 {
     run *r;           /* the try being made */
@@ -407,7 +410,7 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
     int made = -1, total = s->range ? s->out - s->in + 1 : len;
     const char *used = codecs[0];
     clock_t t0 = clock();
-    int failed = 0;
+    int failed = 0, again = 0;
     for (int i = 0; i < n && !r.stopped; i++) {
         used = codecs[i];
         remove(out);
@@ -416,6 +419,15 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
         made = encode(p, out, s, used, &r);
         W.r = NULL;
         failed = W.failed;
+        if (failed && !again && strstr(W.why, "No packet from the VideoCore")) {
+            /* (the VideoCore's encoder stops now and then part way, in about one export in three on a Pi 4,
+               whatever else is running; the next one is usually fine: once more, before the ARM's) */
+            printf("the encoder %s stopped part way (%s): trying it once more\n", used, W.why);
+            fflush(stdout);
+            again = 1;
+            i--;
+            continue;
+        }
         if (failed) { /* (stopped at its first error: the next codec, from the start) */
             printf("the encoder %s failed (%s)%s%s\n", used, W.why, i + 1 < n ? ": trying " : "",
                    i + 1 < n ? codecs[i + 1] : "");
