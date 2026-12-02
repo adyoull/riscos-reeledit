@@ -298,6 +298,8 @@ static void ended(void)
 static void heard(const char *line)
 {
     int d, t;
+    if (app_child_said(line))
+        return;
     if (!strcmp(line, "done"))
         X.ok = 1;
     else if (sscanf(line, "progress %d %d", &d, &t) == 2) {

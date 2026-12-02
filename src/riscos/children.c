@@ -26,9 +26,16 @@
  *   - only one runs at a time: proxies and renders wait for any other
  *     (app_child_others), and an export pauses them and waits.
  *
+ * Its encoder can stop part way ("No packet from the VideoCore"). The
+ * child then goes on with libx264 and says so (export.h RE_EXPORT_STALLED);
+ * app_child_said asks for the Pi to be restarted, once a run: until then
+ * the next VideoCore encoder stops too, and on 2026-11-28 a new task
+ * started after such a stop crashed the machine twice.
+ *
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "app.h"
+#include "../export.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -79,6 +86,21 @@ int app_child_others(unsigned txt)
     for (int i = 0; i < CHILDREN; i++)
         n += given[i].txt && given[i].txt != txt;
     return n;
+}
+
+static int restart_asked;
+
+int app_child_said(const char *line)
+{
+    if (strncmp(line, RE_EXPORT_STALLED, strlen(RE_EXPORT_STALLED)))
+        return 0;
+    app_log("%s", line);
+    if (!restart_asked) {
+        restart_asked = 1;
+        app_report("The VideoCore's video encoder stopped part way, so ReelEdit carried on with the ARM's "
+                   "(slower). Please restart the Pi before the next export or other video work.");
+    }
+    return 1;
 }
 
 void app_child_ended(unsigned txt)

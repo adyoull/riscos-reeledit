@@ -51,6 +51,12 @@ void re_export_watch_messages(void);
 /* One such line looked at: 1 once the encoder has failed */
 int re_export_watch(const char *line);
 
+/* The start of the line an export prints when the VideoCore's encoder
+   stopped part way (the export goes on with libx264): the editor then asks
+   for the Pi to be restarted, since after such a stop the next encoder
+   stops too, and a new task's start has crashed the machine (2026-11-28) */
+#define RE_EXPORT_STALLED "the VideoCore's encoder stopped part way"
+
 /* The project file exported to out. progress (if given) is told each
    picture made of how many; stop (if given) is asked each picture, and
    non-zero stops it (the file is deleted). 0 done, 1 stopped, -1 failed

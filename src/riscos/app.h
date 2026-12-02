@@ -304,6 +304,10 @@ _kernel_oserror *app_child_start(const char *mode, const char *const *args, int 
                                  int decoders, char *cmd, int size);
 void app_child_ended(unsigned txt);
 int app_child_others(unsigned txt); /* other children running now (only one runs at a time) */
+/* A line a child said: 1 if it's that the VideoCore's encoder stopped part
+   way (export.h RE_EXPORT_STALLED), when the owner is asked, once a run, to
+   restart the Pi before the next export or other video work */
+int app_child_said(const char *line);
 
 void px_edited(void);  /* the project changed: files wanting proxies found, made one after another */
 int px_message(int *block); /* 1: it was a proxy's (TaskWindow's) */

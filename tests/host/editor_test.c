@@ -4297,14 +4297,17 @@ static int script(int *b, int mask)
         b[0] = 24; b[1] = 0x7A0; b[2] = 100; b[4] = 0x808C2; b[5] = 0x52454558; /* TaskWindow_Ego */
         return 17;
     }
-    case 5182:
+    case 5182: { /* (and the VideoCore's encoder stopped part way, libx264 carrying on: a restart asked for) */
+        static const char said[] = RE_EXPORT_STALLED ": restart the Pi before the next export\ndone\n";
         next(5183);
-        memset(b, 0, 64);
+        memset(b, 0, 24 + sizeof(said) + 4);
         b[1] = 0x7A0; b[2] = 101; b[4] = 0x808C1;
-        b[5] = (int) strlen("done\n");
-        memcpy(&b[6], "done\n", b[5]);
+        b[5] = (int) strlen(said);
+        memcpy(&b[6], said, b[5]);
         b[0] = 24 + ((b[5] + 3) & ~3);
+        reports_mark = reports;
         return 17;
+    }
     case 5183:
         next(5184);
         memset(b, 0, 24);
@@ -4313,6 +4316,10 @@ static int script(int *b, int mask)
     case 5184:
         CHECK(other_types == mark2_reports + 1 && other_type == 0x695, "the GIF exported: %d types set (&%X)",
               other_types - mark2_reports, other_type);
+        CHECK(reports == reports_mark + 1 && strstr(last_report, "restart the Pi")
+                  && strstr(re_test_export_status(), "Restart the Pi"),
+              "the VideoCore's encoder stopped: %d reports (\"%s\"), the status \"%s\"", reports - reports_mark,
+              last_report, re_test_export_status());
         mark = menus;
         next(5185);
         b[0] = W[6].box[0] + 200; b[1] = W[6].box[3] - 226; b[2] = 4; b[3] = EXPW; b[4] = 10; /* Preset */

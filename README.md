@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test84), and
+These are in the test versions after Beta 3 (0.3-test57 to test85), and
 in the User Guide:
 
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as

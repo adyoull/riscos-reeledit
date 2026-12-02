@@ -99,6 +99,7 @@ static struct
     char line[256];       /* output not yet ended by a newline */
     int line_len, result; /* 0 running, 1 done, -1 failed */
     int done, total;
+    int stalled;          /* the VideoCore's encoder stopped part way (libx264 carried on) */
     /* waiting for a proxy or a render to stop first (children.c: one at a time) */
     int waiting, wait_safe;
     char wait_path[256];
@@ -372,6 +373,7 @@ static int start(const char *path, int safe)
     X.result = 0;
     X.line_len = 0;
     X.done = X.total = 0;
+    X.stalled = 0;
     say("Starting...", NULL);
     return 0;
 }
@@ -535,6 +537,10 @@ static void heard(const char *line)
         }
         return;
     }
+    if (app_child_said(line)) {
+        X.stalled = 1;
+        return;
+    }
     app_log("export: %s", line);
     if (!strcmp(line, "done")) {
         X.result = 1;
@@ -559,7 +565,8 @@ static void ended(void)
     if (X.result == 1) {
         r.r[0] = 18; r.r[1] = (intptr_t) X.out; r.r[2] = X.out_type;
         ro_swi(OS_File, &r);
-        snprintf(t, sizeof(t), "Exported: %.80s", leaf);
+        snprintf(t, sizeof(t), X.stalled ? "Exported (by the ARM): %.60s. Restart the Pi before the next."
+                                         : "Exported: %.80s", leaf);
         say("%.119s", t);
     } else {
         char unix_out[512];
