@@ -22,9 +22,10 @@ first.) It explains everything below with examples, for beginners and
 for advanced users. This file is the short version.
 
 It needs RISC OS 5 on ARMv7 with VFP (Raspberry Pi 2, 3, 4), with
-SharedUnixLibrary and ARMEABISupport (!Run checks). H.264 is decoded on
-the Pi's VideoCore (1080p needs gpu_mem=128 in config.txt) and HEVC on the
-Pi 4's HEVC block, the ARM taking over for anything they refuse. Sound
+SharedUnixLibrary and ARMEABISupport (!Run checks). H.264 is decoded by
+ReelHWAccel's hwvideo, which uses the machine's own decoder: the Pi's
+VideoCore (1080p needs gpu_mem=128 in config.txt). HEVC is decoded on the
+Pi 4's HEVC block. The ARM takes over for anything they refuse. Sound
 plays through SharedSoundBuffer, and the pictures keep time with it.
 
 With MultiWorkerCores (MWC) loaded, exports, render previews and proxies

@@ -4,9 +4,9 @@
  * numbered.mp4: H.264, 25 fps, no B-frames, losslessly coded, frame n a flat
  * grey of luma 16 + 2n, so each picture says which frame it is.
  *
- * On RISC OS the producer prefers h264_vchiq (the VideoCore). Here a
- * stand-in plays it: avcodec_find_decoder_by_name("h264_vchiq") gives
- * FFmpeg's h264, and the next avcodec_open2 is "h264_vchiq"'s
+ * On RISC OS the producer prefers h264_reelhw (the VideoCore). Here a
+ * stand-in plays it: avcodec_find_decoder_by_name("h264_reelhw") gives
+ * FFmpeg's h264, and the next avcodec_open2 is "h264_reelhw"'s
  * (-Wl,--wrap=...). MODE says how the stand-in behaves:
  *   normal  it decodes; after each jump (a seek, or a jump forward decoded
  *           through) it is given drop_before, a pts half a frame before the
@@ -20,12 +20,12 @@
  *           clip), only when the first picture is decoded: the Pi ran out
  *           of VideoCore memory when every clip's decoder was opened at load
  *   max     one at a time (MLT_AVFORMAT_PREFER_MAX=1, as on the Pi 4, where
- *           a second h264_vchiq never gives a picture): two clips used in
+ *           a second h264_reelhw never gives a picture): two clips used in
  *           turn (a dissolve) never both hold it; once the first is idle the
  *           second takes it over, the first's closed before the second's
  *           opens; the first gets it back when it's used again; closing a
  *           clip frees its place; every picture right throughout
- *   max3    three at once (MLT_AVFORMAT_PREFER_MAX="hevc_hwdec=1,h264_vchiq=3":
+ *   max3    three at once (MLT_AVFORMAT_PREFER_MAX="hevc_hwdec=1,h264_reelhw=3":
  *           devkit 0.2.18's direct output, where the VideoCore decodes three
  *           1080p streams at once): clips in turn each keep their own; a
  *           fourth uses the default decoder until one of the three is
@@ -61,7 +61,7 @@ static int opened_beside_another = 0;              /* opened while another was o
 static const char *mode = "normal";
 
 /* (patches/mlt 0020) */
-#define PREFERRED "h264_vchiq"
+#define PREFERRED "h264_reelhw"
 extern int mlt_avformat_prefer_held(const char *name);
 extern void mlt_avformat_prefer_limit(const char *spec);
 extern int mlt_avformat_prefer_release(const char *name);
@@ -70,7 +70,7 @@ static int drop_before_sets = 0;
 
 static int is_preferred(AVCodecContext *c)
 {
-    /* (the stand-in is FFmpeg's h264 opened as h264_vchiq: told apart by
+    /* (the stand-in is FFmpeg's h264 opened as h264_reelhw: told apart by
        the opaque pointer set at open) */
     return c && c->opaque == (void *) &opened_preferred;
 }
@@ -78,7 +78,7 @@ static int is_preferred(AVCodecContext *c)
 const AVCodec *__real_avcodec_find_decoder_by_name(const char *name);
 const AVCodec *__wrap_avcodec_find_decoder_by_name(const char *name)
 {
-    if (!strcmp(name, "h264_vchiq")) {
+    if (!strcmp(name, "h264_reelhw")) {
         asked++;
         pending = 1;
         return avcodec_find_decoder(AV_CODEC_ID_H264);
@@ -191,7 +191,7 @@ int main(int argc, char **argv)
         exit(mltt_failures != 0); /* without closing anything */
     }
     if (!strcmp(mode, "release")) {
-        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_vchiq=3", 1);
+        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_reelhw=3", 1);
         mltt a, b;
         if (!mltt_open(&a, "hdv_720_25p", "avformat", argv[2]) || !mltt_open(&b, "hdv_720_25p", "avformat", argv[2]))
             return 1;
@@ -219,7 +219,7 @@ int main(int argc, char **argv)
         return mltt_failures != 0;
     }
     if (!strcmp(mode, "share")) {
-        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_vchiq=3", 1);
+        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_reelhw=3", 1);
         mltt a, b;
         if (!mltt_open(&a, "hdv_720_25p", "avformat", argv[2]) || !mltt_open(&b, "hdv_720_25p", "avformat", argv[2]))
             return 1;
@@ -227,12 +227,12 @@ int main(int argc, char **argv)
 #define FRAME(t, n, what) CHECK(abs(mltt_centre(&t, n, yuv) - (16 + 2 * (n))) <= 1, "share: %s frame %d has luma %d", what, n, yuv[0])
         CHECK(mlt_avformat_prefer_held(PREFERRED) == 0, "share: %d held before any picture",
               mlt_avformat_prefer_held(PREFERRED));
-        mlt_avformat_prefer_limit("h264_vchiq=0,hevc_hwdec=0");
+        mlt_avformat_prefer_limit("h264_reelhw=0,hevc_hwdec=0");
         for (f = 0; f < 5; f++)
             FRAME(a, f, "A (none allowed)");
         CHECK(opened_preferred == 0 && mlt_avformat_prefer_held(PREFERRED) == 0,
               "share: limit 0 still opened %d (%d held)", opened_preferred, mlt_avformat_prefer_held(PREFERRED));
-        mlt_avformat_prefer_limit("h264_vchiq=1");
+        mlt_avformat_prefer_limit("h264_reelhw=1");
         for (f = 5; f < 10; f++) {
             FRAME(a, f, "A (one allowed)");
             FRAME(b, 20 + f, "B (one allowed)");
@@ -256,7 +256,7 @@ int main(int argc, char **argv)
         return mltt_failures != 0;
     }
     if (!strcmp(mode, "max3")) {
-        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_vchiq=3", 1);
+        setenv("MLT_AVFORMAT_PREFER_MAX", "hevc_hwdec=1,h264_reelhw=3", 1);
         mltt a, b, c, d;
         if (!mltt_open(&a, "hdv_720_25p", "avformat", argv[2]) || !mltt_open(&b, "hdv_720_25p", "avformat", argv[2])
             || !mltt_open(&c, "hdv_720_25p", "avformat", argv[2]) || !mltt_open(&d, "hdv_720_25p", "avformat", argv[2]))

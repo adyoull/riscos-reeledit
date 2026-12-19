@@ -17,9 +17,12 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test86), and
+These are in the test versions after Beta 3 (0.3-test57 to test87), and
 in the User Guide:
 
+- **H.264 decoded through ReelHWAccel's hwvideo** (`h264_reelhw`), which
+  uses the machine's own decoder: the VideoCore on a Pi, the VPU on an
+  ARMX6.
 - **The Pi 4's other cores (MWC):** with MultiWorkerCores loaded, libx264
   exports, render previews and proxies encode on all four cores. Without
   it ReelEdit runs as before (`*Set ReelEdit$MWC 0` keeps it on one core).

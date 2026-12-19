@@ -16,11 +16,11 @@
  * So, while a child runs:
  *   - the editor's idle hardware decoders are closed when it starts (0022:
  *     it opens them again, within its limit, when it next plays);
- *   - all the programs together have at most two h264_vchiq (three with
+ *   - all the programs together have at most two h264_reelhw (three with
  *     no encoder, 0004), leaving the encoder room;
  *   - a child is given what's free, up to what it wants (a proxy one, a
  *     render or an export two), as its first argument ("-decoders
- *     h264_vchiq=N,hevc_hwdec=M": re_export_main sets it as its limit,
+ *     h264_reelhw=N,hevc_hwdec=M": re_export_main sets it as its limit,
  *     0020), and the editor's own limit is what's left until it ends
  *     (app_child_ended);
  *   - only one runs at a time: proxies and renders wait for any other
@@ -67,7 +67,7 @@ static void own_limit(void)
             h += given[i].h264;
             e += given[i].hevc;
         }
-    snprintf(own_spec, sizeof(own_spec), "h264_vchiq=%d,hevc_hwdec=%d", H264_MAX - h, HEVC_MAX - e);
+    snprintf(own_spec, sizeof(own_spec), "h264_reelhw=%d,hevc_hwdec=%d", H264_MAX - h, HEVC_MAX - e);
     if (!any)
         own_spec[0] = 0;
     mlt_avformat_prefer_limit(any ? own_spec : NULL);
@@ -116,10 +116,10 @@ void app_child_ended(unsigned txt)
 static int give(unsigned txt, int want, char *spec, int size)
 {
     app_child_ended(txt); /* (one a kind: an old one's given back) */
-    int closed = mlt_avformat_prefer_release("h264_vchiq") + mlt_avformat_prefer_release("hevc_hwdec");
+    int closed = mlt_avformat_prefer_release("h264_reelhw") + mlt_avformat_prefer_release("hevc_hwdec");
     if (closed)
         app_log("the VideoCore: %d of the editor's decoders closed, for a child", closed);
-    int h = mlt_avformat_prefer_held("h264_vchiq"), e = mlt_avformat_prefer_held("hevc_hwdec"), slot = -1;
+    int h = mlt_avformat_prefer_held("h264_reelhw"), e = mlt_avformat_prefer_held("hevc_hwdec"), slot = -1;
     for (int i = 0; i < CHILDREN; i++)
         if (given[i].txt) {
             h += given[i].h264;
@@ -134,7 +134,7 @@ static int give(unsigned txt, int want, char *spec, int size)
         gh = ge = 0;
     else
         given[slot].txt = txt, given[slot].h264 = gh, given[slot].hevc = ge;
-    snprintf(spec, size, "-decoders h264_vchiq=%d,hevc_hwdec=%d", gh, ge);
+    snprintf(spec, size, "-decoders h264_reelhw=%d,hevc_hwdec=%d", gh, ge);
     own_limit();
     return slot;
 }

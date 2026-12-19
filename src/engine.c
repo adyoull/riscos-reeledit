@@ -153,7 +153,7 @@ int re_mlt_start(void)
 /* ---- MLT's and FFmpeg's messages, into the caller's log ------------------
 
    Otherwise they go to stderr, which on RISC OS no one sees: the
-   VideoCore's decoder (riscos-reelhwaccel's vcdec, through h264_vchiq)
+   hardware decoder (riscos-reelhwaccel's hwvideo, through h264_reelhw)
    says there when it waits or falls back, and MLT's patch when a decoder
    is handed over. Information and worse; a line repeated straight after
    itself is counted, not written again. */

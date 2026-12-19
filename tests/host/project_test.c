@@ -4392,7 +4392,7 @@ static void count_shown(void *ctx, int done, int total)
 static void encoder_fails(const char *a, const char *out)
 {
     /* the lines that mean it, and not a decoder's */
-    CHECK(!re_export_watch("[h264_vchiq @ 0x6e8] Output enable: ENOMEM")
+    CHECK(!re_export_watch("[h264_reelhw @ 0x6e8] Output enable: ENOMEM")
               && !re_export_watch("[swscaler @ 0x6e9] No accelerated colorspace conversion found")
               && re_export_watch("[h264_encvchiq @ 0x831a2480] Input enable: ENOSPC"),
           "encoder: the lines watched for");
@@ -4442,7 +4442,7 @@ static void encoder_fails(const char *a, const char *out)
     stall_at = -1;
     re_engine_messages(NULL);
     re_engine_messages_most(MLT_LOG_INFO, AV_LOG_VERBOSE);
-    CHECK(r == 0 && video_tries == 2 && !strcmp(prefer_spec, "h264_vchiq=0,hevc_hwdec=0")
+    CHECK(r == 0 && video_tries == 2 && !strcmp(prefer_spec, "h264_reelhw=0,hevc_hwdec=0")
               && strstr(text, "decoding on the ARM") && strstr(re_export_report(), "encoder mpeg4, "),
           "encoder: a stall, then the next: %d (%s), %d tries, decoders \"%s\", said \"%.300s\"", r, err,
           video_tries, prefer_spec, text);
@@ -4571,7 +4571,7 @@ static void proxies(const char *numbered_rel, const char *big_rel, const char *m
         snprintf(cmd, sizeof(cmd), "cp %s 'proxy-test/The Big Clip - One.mp4'", big);
         CHECK(system(cmd) == 0, "proxy: no copy of %s", big);
         FILE *f = fopen("proxy-test/args", "w");
-        fprintf(f, "-decoders h264_vchiq=0,hevc_hwdec=0\nproxy-test/The Big Clip - One.mp4\nproxy-test/P 2\n0\n");
+        fprintf(f, "-decoders h264_reelhw=0,hevc_hwdec=0\nproxy-test/The Big Clip - One.mp4\nproxy-test/P 2\n0\n");
         fclose(f);
         char a0[] = "!RunImage", a1[] = "-proxy", a2[] = "@proxy-test/args";
         char *argv[] = {a0, a1, a2, NULL};

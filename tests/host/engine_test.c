@@ -383,10 +383,10 @@ int main(int argc, char **argv)
     av_log(NULL, AV_LOG_WARNING, "No format change\n");
     av_log(NULL, AV_LOG_VERBOSE, "The format change came 1 cs\n");
     av_log(NULL, AV_LOG_DEBUG, "chatter\n");
-    mlt_log(NULL, MLT_LOG_INFO, "decoder %s handed over\n", "h264_vchiq");
+    mlt_log(NULL, MLT_LOG_INFO, "decoder %s handed over\n", "h264_reelhw");
     mlt_log(NULL, MLT_LOG_DEBUG, "seeking\n");
     CHECK(collected == 5 && strstr(lines, "The format change came 3 cs after the first access unit|")
-              && strstr(lines, "|No format change|(the line before, 2 more times)|The format change came 1 cs|mlt: decoder h264_vchiq handed over|")
+              && strstr(lines, "|No format change|(the line before, 2 more times)|The format change came 1 cs|mlt: decoder h264_reelhw handed over|")
               && !strstr(lines, "chatter") && !strstr(lines, "seeking"),
           "M: %d lines: %s", collected, lines);
 

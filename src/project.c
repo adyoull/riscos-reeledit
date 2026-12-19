@@ -924,7 +924,7 @@ int re_project_item_info(re_project *p, int item, char *buf, int size)
     }
     const char *dec = mlt_properties_get(pr, "meta.media.decoder");
     if (dec)
-        ADD("Decoded by\t%s\n", !strcmp(dec, "h264_vchiq")   ? "the VideoCore (h264_vchiq)"
+        ADD("Decoded by\t%s\n", !strcmp(dec, "h264_reelhw")  ? "the hardware decoder (h264_reelhw)"
                                   : !strcmp(dec, "hevc_hwdec") ? "the HEVC block (hevc_hwdec)"
                                                                : dec);
     else

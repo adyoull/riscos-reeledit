@@ -4,7 +4,7 @@
  *
  *   bench FILE [FRAMES] [SCALE]
  *   bench -raw FILE [FRAMES]
- * -raw decodes the file with FFmpeg alone (h264_vchiq or hevc_hwdec first,
+ * -raw decodes the file with FFmpeg alone (h264_reelhw or hevc_hwdec first,
  * as MLT would choose, else FFmpeg's own decoder), and times one copy of a
  * picture: the least MLT could cost, to compare with MLT's figure.
  * SCALE: the preview size against the project's (default 1; 0.5 half).
@@ -55,7 +55,7 @@ static int raw(const char *file, int frames)
     if (vi < 0)
         return 1;
     AVCodecParameters *par = fc->streams[vi]->codecpar;
-    const char *names[] = {par->codec_id == AV_CODEC_ID_H264 ? "h264_vchiq"
+    const char *names[] = {par->codec_id == AV_CODEC_ID_H264 ? "h264_reelhw"
                            : par->codec_id == AV_CODEC_ID_HEVC ? "hevc_hwdec" : NULL,
                            NULL};
     const char *prefer = getenv("MLT_AVFORMAT_PREFER");

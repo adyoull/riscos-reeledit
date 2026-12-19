@@ -3309,7 +3309,7 @@ static int script(int *b, int mask)
                   && !strcmp(a[2], "720") && !strcmp(a[3], "1") && !strcmp(a[4], "0") && re_project_modified(re_test_project()),
               "Export: %d tasks started, \"%s\" (%d arguments: %s), modified %d", starts, start_cmd, n, n > 1 ? a[1] : "-",
               re_project_modified(re_test_project()));
-        CHECK(!strcmp(child_decoders, "h264_vchiq=2,hevc_hwdec=1"), "Export: given decoders \"%s\"", child_decoders);
+        CHECK(!strcmp(child_decoders, "h264_reelhw=2,hevc_hwdec=1"), "Export: given decoders \"%s\"", child_decoders);
         next(255);
         memset(b, 0, 24);
         b[0] = 24; b[1] = 0x777; b[2] = 70; b[4] = 0x808C2; b[5] = 0x52454558; /* TaskWindow_Ego */
@@ -3901,7 +3901,7 @@ static int script(int *b, int mask)
         CHECK(starts == render_starts + 1 && x && q == 2 && out >= in && fast == 1,
               "render: %d started (%d before): \"%s\"", starts, render_starts, start_cmd);
         /* (the VideoCore's decoders: the editor has none open here, so the two a render wants) */
-        CHECK(!strcmp(child_decoders, "h264_vchiq=2,hevc_hwdec=1"), "render: given decoders \"%s\"", child_decoders);
+        CHECK(!strcmp(child_decoders, "h264_reelhw=2,hevc_hwdec=1"), "render: given decoders \"%s\"", child_decoders);
         if (!x)
             fail_quit("render: not started");
         re_export_settings es = {h, q, 0, "mpeg4", 1, in, out, 0, fast};
@@ -4003,7 +4003,7 @@ static int script(int *b, int mask)
               re_test_tl_title());
         if (!x)
             fail_quit("proxy: not started");
-        CHECK(!strcmp(child_decoders, "h264_vchiq=1,hevc_hwdec=1") && !strcmp(re_test_own_decoders(), "h264_vchiq=1,hevc_hwdec=0"),
+        CHECK(!strcmp(child_decoders, "h264_reelhw=1,hevc_hwdec=1") && !strcmp(re_test_own_decoders(), "h264_reelhw=1,hevc_hwdec=0"),
               "proxy: given decoders \"%s\", the editor's own \"%s\"", child_decoders, re_test_own_decoders());
         char err[200];
         CHECK(re_export_proxy(file, outf, 0, NULL, NULL, NULL, err, sizeof(err)) == 0, "proxy: %s", err);
@@ -4140,7 +4140,7 @@ static int script(int *b, int mask)
         char a[8][300];
         int na = child_args("export", a, 8);
         CHECK(starts == proxy_starts + 2 && na == 5 && !re_test_export_waiting()
-                  && !strcmp(child_decoders, "h264_vchiq=2,hevc_hwdec=1"),
+                  && !strcmp(child_decoders, "h264_reelhw=2,hevc_hwdec=1"),
               "export and proxy: the export not started once the proxy stopped (%d started, %d arguments, \"%s\")",
               starts - proxy_starts, na, child_decoders);
         next(5023);
@@ -4211,7 +4211,7 @@ static int script(int *b, int mask)
         char a[8][300];
         int n = child_args("export", a, 8);
         CHECK(n == 6 && !strcmp(a[0], "-format wav") && !strcmp(a[2], "ADFS::Disc.$.The Sound/wav")
-                  && !strncmp(child_decoders, "h264_vchiq=0,", 13),
+                  && !strncmp(child_decoders, "h264_reelhw=0,", 13),
               "Export, WAV: %d arguments (%s, %s), decoders \"%s\"", n, n > 0 ? a[0] : "-", n > 2 ? a[2] : "-",
               child_decoders);
         next(5035);
@@ -4289,7 +4289,7 @@ static int script(int *b, int mask)
         char a[8][300];
         int n = child_args("export", a, 8);
         CHECK(n == 6 && !strcmp(a[0], "-format gif") && !strcmp(a[2], "ADFS::Disc.$.Loop/gif") && !strcmp(a[3], "480")
-                  && strncmp(child_decoders, "h264_vchiq=0,", 13),
+                  && strncmp(child_decoders, "h264_reelhw=0,", 13),
               "Export, GIF: %d arguments (%s, %s, %s), decoders \"%s\"", n, n > 0 ? a[0] : "-", n > 2 ? a[2] : "-",
               n > 3 ? a[3] : "-", child_decoders);
         next(5182);

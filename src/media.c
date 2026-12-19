@@ -98,7 +98,7 @@ static const AVCodec *software(enum AVCodecID id)
     void *it = NULL;
     while ((c = av_codec_iterate(&it)))
         if (av_codec_is_decoder(c) && c->id == id
-            && !(c->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_EXPERIMENTAL)) && !strstr(c->name, "vchiq")
+            && !(c->capabilities & (AV_CODEC_CAP_HARDWARE | AV_CODEC_CAP_EXPERIMENTAL)) && !strstr(c->name, "vchiq") && !strstr(c->name, "reelhw")
             && !strstr(c->name, "mmal") && !strstr(c->name, "v4l2") && !strstr(c->name, "cuvid"))
             return c;
     return NULL;

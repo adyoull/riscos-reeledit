@@ -443,7 +443,7 @@ static int export_open(re_project *p, const char *file, int as_project, const ch
             stalled = 1;
             if (i + 1 < n) {
                 re_project_close(p);
-                mlt_avformat_prefer_limit("h264_vchiq=0,hevc_hwdec=0");
+                mlt_avformat_prefer_limit("h264_reelhw=0,hevc_hwdec=0");
                 printf("the VideoCore's decoders aren't used again: decoding on the ARM\n");
                 p = re_project_open(file, as_project);
                 if (!p || re_project_length(p) <= 0) {

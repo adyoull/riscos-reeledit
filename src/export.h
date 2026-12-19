@@ -41,7 +41,7 @@ typedef struct
 } re_export_settings;
 
 /* What the last export or proxy used and how fast it went ("decoder
-   h264_vchiq, encoder h264_encvchiq, 250 frames in 9.5 s"), for the log */
+   h264_reelhw, encoder h264_encvchiq, 250 frames in 9.5 s"), for the log */
 const char *re_export_report(void);
 
 /* MLT's and FFmpeg's messages printed (for the editor's log) and watched
