@@ -17,9 +17,18 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test85), and
+These are in the test versions after Beta 3 (0.3-test57 to test86), and
 in the User Guide:
 
+- **The Pi 4's other cores (MWC):** with MultiWorkerCores loaded, libx264
+  exports, render previews and proxies encode on all four cores. Without
+  it ReelEdit runs as before (`*Set ReelEdit$MWC 0` keeps it on one core).
+- **The newest libraries:** riscos-crossdev 1.16 with UnixLib 5.0.3.14,
+  riscos-ffmpeg's 5.1.10-riscos25-mwc23 (ReelHWAccel 0.2.46) and
+  riscos-mesa 20.3.5-31.
+- **When the VideoCore's encoder stops part way** (it happens now and
+  then), the export is finished on the ARM, decoding there too, and
+  ReelEdit asks for the Pi to be restarted before the next video work.
 - **Export presets** (YouTube, Web, Small file, Archive, Podcast, Sound as
   it is, Animated GIF), **the sound alone** as an MP3 or a WAV file, and
   **MKV** and **animated GIF** exports.
@@ -125,7 +134,8 @@ Buck Bunny, (c) 2008 Blender Foundation, www.bigbuckbunny.org, CC BY 3.0
 **Needs:** RISC OS 5 on ARMv7 with VFP (Raspberry Pi 2, 3, 4);
 SharedUnixLibrary 1.16 or later and ARMEABISupport (PackMan);
 SharedSoundBuffer and StreamManager for sound; `gpu_mem=128` in
-`config.txt` for 1080p.
+`config.txt` for 1080p. MultiWorkerCores (MWC) is used when it's loaded,
+not needed.
 
 **Reporting a problem:** choose Logging from the icon bar menu, do it
 again, and attach `<Wimp$ScrapDir>.ReelEditLog` to an
@@ -148,20 +158,16 @@ again, and attach `<Wimp$ScrapDir>.ReelEditLog` to an
 ## Building
 
 Needs x86-64 Linux with [riscos-crossdev](https://github.com/adyoull/riscos-crossdev)
-(v1.14, `make prebuilt`), cmake, pkg-config and python3; for the tests,
-gcc, libxml2's headers and the `ffmpeg` command (with libx264).
+(v1.16, `make prebuilt`: GCC 10.2 with riscos-unixlib 5.0.3.14), cmake,
+pkg-config and python3; for the tests, gcc, libxml2's headers and the
+`ffmpeg` command (with libx264).
 
-Releases are linked with [riscos-unixlib](https://github.com/adyoull/riscos-unixlib)
-5.0.3.12, newer than crossdev 1.14's UnixLib 5.0.3.11. `build/use-unixlib.sh`
-makes a copy of the toolchain with it (checking its data is aligned: see
-[PORTING.md](docs/PORTING.md#unixlib)); without those two lines the build
-uses the toolchain's own.
+`build/use-unixlib.sh` makes a copy of the toolchain with a newer UnixLib
+than its own, when one is wanted (see [PORTING.md](docs/PORTING.md#unixlib)).
 
 ```sh
 export RCD_DIR=/path/to/riscos-crossdev
-build/fetch-sources.sh        # MLT, libxml2, the riscos-ffmpeg and riscos-mesa devkits, FFmpeg 5.1.10, UnixLib
-build/use-unixlib.sh dl/libunixlib-5.0.3.12.a
-export RISCOS_TOOLCHAIN=$PWD/out/toolchain
+build/fetch-sources.sh        # MLT, libxml2, the riscos-ffmpeg and riscos-mesa devkits, FFmpeg 5.1.10
 build/build-riscos.sh         # libxml2 and MLT for RISC OS; melt,ff8, checked
 build/build-host.sh           # the same MLT for Linux, for the tests
 tests/host/run.sh             # must end "== all passed"

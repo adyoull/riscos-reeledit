@@ -15,6 +15,7 @@
  */
 #include "engine.h"
 #include "export.h"
+#include "mwc.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include "project.h"
@@ -4345,6 +4346,42 @@ int __wrap_avcodec_send_frame(AVCodecContext *c, const AVFrame *f)
         return AVERROR(EINVAL);
     return __real_avcodec_send_frame(c, f);
 }
+/* (the decoders asked for: the VideoCore's put out of use after a stall) */
+static char prefer_spec[64];
+void __real_mlt_avformat_prefer_limit(const char *spec);
+void __wrap_mlt_avformat_prefer_limit(const char *spec)
+{
+    snprintf(prefer_spec, sizeof(prefer_spec), "%s", spec ? spec : "(none)");
+    __real_mlt_avformat_prefer_limit(spec);
+}
+/* (UnixLib's call, as with MWC: who asked, and how many threads the encoder had then) */
+static int mwc_on, mwc_off, mwc_now;
+int pthread_mwc_default_np(int on)
+{
+    if (on)
+        mwc_on++;
+    else
+        mwc_off++;
+    mwc_now = on;
+    return 0;
+}
+/* (an export, with what it says on stdout) */
+static int export_said(const char *project, const char *out, const re_export_settings *es, char *err, int errsize,
+                       char *text, int textsize)
+{
+    fflush(stdout);
+    int saved = dup(1);
+    FILE *said = tmpfile();
+    dup2(fileno(said), 1);
+    int r = re_export(project, out, es, NULL, NULL, NULL, err, errsize);
+    fflush(stdout);
+    dup2(saved, 1);
+    close(saved);
+    rewind(said);
+    text[fread(text, 1, textsize - 1, said)] = 0;
+    fclose(said);
+    return r;
+}
 static int shown_frames;
 static void count_shown(void *ctx, int done, int total)
 {
@@ -4387,24 +4424,52 @@ static void encoder_fails(const char *a, const char *out)
        Pi is restarted), and said (RE_EXPORT_STALLED, for the editor), on stdout */
     re_export_watch_messages();
     stall_at = 2, stalls_left = 2, sends = 0, video_tries = 0;
-    fflush(stdout);
-    int saved = dup(1);
-    FILE *said = tmpfile();
-    dup2(fileno(said), 1);
-    r = re_export("enc-fail.mlt", out, &es, NULL, NULL, NULL, err, sizeof(err));
-    fflush(stdout);
-    dup2(saved, 1);
-    close(saved);
-    char text[2048] = "";
-    rewind(said);
-    text[fread(text, 1, sizeof(text) - 1, said)] = 0;
-    fclose(said);
+    char text[4096] = "";
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
     stall_at = -1;
     re_engine_messages(NULL);
     re_engine_messages_most(MLT_LOG_INFO, AV_LOG_VERBOSE);
     CHECK(r < 0 && strstr(err, "No packet from the VideoCore") && video_tries == 1 && stalls_left == 1
               && strstr(text, RE_EXPORT_STALLED ": restart the Pi"),
           "encoder: a stall: %d, \"%s\", %d tries, said \"%.200s\"", r, err, video_tries, text);
+    /* with another encoder to try after it: that one decodes on the ARM, the VideoCore's decoders put out of use
+       (they went quiet with its encoder on the Pi), from the project opened again */
+    re_export_settings two = es;
+    two.vcodec = "mpeg4,mpeg4";
+    re_export_watch_messages();
+    stall_at = 2, stalls_left = 1, sends = 0, video_tries = 0, prefer_spec[0] = 0;
+    r = export_said("enc-fail.mlt", out, &two, err, sizeof(err), text, sizeof(text));
+    stall_at = -1;
+    re_engine_messages(NULL);
+    re_engine_messages_most(MLT_LOG_INFO, AV_LOG_VERBOSE);
+    CHECK(r == 0 && video_tries == 2 && !strcmp(prefer_spec, "h264_vchiq=0,hevc_hwdec=0")
+              && strstr(text, "decoding on the ARM") && strstr(re_export_report(), "encoder mpeg4, "),
+          "encoder: a stall, then the next: %d (%s), %d tries, decoders \"%s\", said \"%.300s\"", r, err,
+          video_tries, prefer_spec, text);
+    mlt_avformat_prefer_limit(NULL);
+    /* MWC (mwc.c, mwcwrap.c): a software video encoder's threads on its cores, only while it opens, as many as
+       there are cores; nothing without MWC or with ReelEdit$MWC 0; decoders never */
+    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    setenv("MWC$Level", "15", 1);
+    mwc_on = mwc_off = mwc_now = 0;
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
+    const char *named;
+    int threads = re_mwc_encoder_threads(&named);
+    char want[80];
+    snprintf(want, sizeof(want), "the encoder mpeg4 ran %ld threads on MWC's cores", cores > 8 ? 8 : cores);
+    CHECK(cores < 2 || (r == 0 && mwc_on == 1 && mwc_off == 1 && !mwc_now && threads == (cores > 8 ? 8 : cores)
+                        && !strcmp(named, "mpeg4") && strstr(text, want)),
+          "mwc: %d (%s), asked %d, back %d, %d threads for \"%s\", said \"%.300s\"", r, err, mwc_on, mwc_off, threads,
+          named, text);
+    setenv("ReelEdit$MWC", "0", 1);
+    mwc_on = mwc_off = 0;
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
+    CHECK(r == 0 && !mwc_on && !mwc_off && !re_mwc_encoder_threads(NULL) && !strstr(text, "MWC"),
+          "mwc: ReelEdit$MWC 0: %d, asked %d, said \"%.200s\"", r, mwc_on, text);
+    unsetenv("ReelEdit$MWC");
+    unsetenv("MWC$Level");
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
+    CHECK(r == 0 && !mwc_on && !re_mwc_encoder_threads(NULL), "mwc: without MWC: %d, asked %d", r, mwc_on);
     remove("enc-fail.mlt");
 }
 

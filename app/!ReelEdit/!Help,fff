@@ -27,6 +27,11 @@ the Pi's VideoCore (1080p needs gpu_mem=128 in config.txt) and HEVC on the
 Pi 4's HEVC block, the ARM taking over for anything they refuse. Sound
 plays through SharedSoundBuffer, and the pictures keep time with it.
 
+With MultiWorkerCores (MWC) loaded, exports, render previews and proxies
+made by libx264 (when the VideoCore's encoder isn't used) encode on all
+of a Pi 4's cores. ReelEdit doesn't need MWC: without it, or after
+*Set ReelEdit$MWC 0, everything runs on one core as before.
+
 The editor
 ----------
 Click the icon on the icon bar: the editor opens on a new project, the

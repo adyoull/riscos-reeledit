@@ -19,6 +19,10 @@
  * (LAME: 128, 192 or 320 kbit/s for the three qualities). It's done when
  * the file has a sound stream and every frame's sound went in.
  *
+ * With MWC loaded, libx264 (any software video encoder) runs its threads on
+ * the other cores (mwc.c); the export says how many. The decoders, MLT and
+ * the VideoCore's encoder stay on this core.
+ *
  * MKV: the same video and sound as the MP4, in Matroska. GIF: an animated
  * GIF of the pictures alone (FFmpeg's gif encoder, 256 colours each picture
  * by rgb8; no sound), 480 lines at most unless a size is given, looping.
@@ -27,6 +31,7 @@
  */
 #include "export.h"
 #include "engine.h"
+#include "mwc.h"
 #include "project.h"
 #include "proxy.h"
 
@@ -305,9 +310,9 @@ static long size_of(const char *file)
     return n;
 }
 
-static int export_open(re_project *p, const char *out, const re_export_settings *s,
-                       void (*progress)(void *ctx, int done, int total), int (*stop)(void *ctx), void *ctx, char *err,
-                       int errsize);
+static int export_open(re_project *p, const char *file, int as_project, const char *out,
+                       const re_export_settings *s, void (*progress)(void *ctx, int done, int total),
+                       int (*stop)(void *ctx), void *ctx, char *err, int errsize);
 
 /* Why a project (or a clip, for a proxy) couldn't be exported: which of
    its checks failed, said short (the Export box shows about 100
@@ -353,7 +358,7 @@ int re_export(const char *project, const char *out, const re_export_settings *s,
         re_project_close(p);
         return -1;
     }
-    return export_open(p, out, s, progress, stop, ctx, err, errsize);
+    return export_open(p, project, 1, out, s, progress, stop, ctx, err, errsize);
 }
 
 int re_export_proxy(const char *file, const char *out, int hardware, void (*progress)(void *ctx, int done, int total),
@@ -368,13 +373,13 @@ int re_export_proxy(const char *file, const char *out, int hardware, void (*prog
     }
     if (re_project_profile(p)->height <= RE_PROXY_HEIGHT)
         s.height = 0; /* (as it is: small already, but not H.264) */
-    return export_open(p, out, &s, progress, stop, ctx, err, errsize);
+    return export_open(p, file, 0, out, &s, progress, stop, ctx, err, errsize);
 }
 
-/* A project opened (or NULL), exported, closed */
-static int export_open(re_project *p, const char *out, const re_export_settings *s,
-                       void (*progress)(void *ctx, int done, int total), int (*stop)(void *ctx), void *ctx, char *err,
-                       int errsize)
+/* A project opened (or NULL) from file (as_project: as a project, else a clip), exported, closed */
+static int export_open(re_project *p, const char *file, int as_project, const char *out,
+                       const re_export_settings *s, void (*progress)(void *ctx, int done, int total),
+                       int (*stop)(void *ctx), void *ctx, char *err, int errsize)
 {
     if (!p || re_project_length(p) <= 0) {
         snprintf(err, errsize, "the project couldn't be read");
@@ -392,8 +397,13 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
             re_project_close(p);
             return -1;
         }
-    } else if (s->vcodec) {
-        codecs[n++] = s->vcodec;
+    } else if (s->vcodec) { /* (one, or up to 3 to try in turn, separated by commas) */
+        static char list[96];
+        snprintf(list, sizeof(list), "%s", s->vcodec);
+        for (char *c = strtok(list, ","); c && n < 3; c = strtok(NULL, ","))
+            codecs[n++] = c;
+        if (!n)
+            codecs[n++] = "mpeg4";
     } else if (s->format == RE_EXPORT_GIF) {
         codecs[n++] = "gif";
     } else {
@@ -418,13 +428,32 @@ static int export_open(re_project *p, const char *out, const re_export_settings 
         remove(out);
         W.r = &r;
         W.failed = 0;
+        re_mwc_forget();
         made = encode(p, out, s, used, &r);
         W.r = NULL;
         failed = W.failed;
+        const char *threaded;
+        int threads = re_mwc_encoder_threads(&threaded);
+        if (threads > 0)
+            printf("the encoder %s ran %d threads on MWC's cores\n", threaded, threads);
         if (failed && !stalled && strstr(W.why, "No packet from the VideoCore")) {
-            /* (not tried again: the next encoder stops too, until the Pi is restarted) */
+            /* (not tried again: the next encoder stops too, until the Pi is restarted; nor the VideoCore's
+               decoders, which go quiet with it: the next try decodes on the ARM, from the project opened again) */
             printf("%s: restart the Pi before the next export\n", RE_EXPORT_STALLED);
             stalled = 1;
+            if (i + 1 < n) {
+                re_project_close(p);
+                mlt_avformat_prefer_limit("h264_vchiq=0,hevc_hwdec=0");
+                printf("the VideoCore's decoders aren't used again: decoding on the ARM\n");
+                p = re_project_open(file, as_project);
+                if (!p || re_project_length(p) <= 0) {
+                    snprintf(err, errsize, "the project couldn't be read again");
+                    if (p)
+                        re_project_close(p);
+                    remove(out);
+                    return -1;
+                }
+            }
         }
         if (failed) { /* (stopped at its first error: the next codec, from the start) */
             printf("the encoder %s failed (%s)%s%s\n", used, W.why, i + 1 < n ? ": trying " : "",
