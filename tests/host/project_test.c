@@ -4449,8 +4449,9 @@ static void encoder_fails(const char *a, const char *out)
     mlt_avformat_prefer_limit(NULL);
     /* MWC (mwc.c, mwcwrap.c): a software video encoder's threads on its cores, only while it opens, as many as
        there are cores; nothing without MWC or with ReelEdit$MWC 0; decoders never */
-    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+    long cores = 3; /* (MWC$Cores; sysconf without it, below) */
     setenv("MWC$Level", "15", 1);
+    setenv("MWC$Cores", "3", 1);
     mwc_on = mwc_off = mwc_now = 0;
     r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
     const char *named;
@@ -4461,6 +4462,14 @@ static void encoder_fails(const char *a, const char *out)
                         && !strcmp(named, "mpeg4") && strstr(text, want)),
           "mwc: %d (%s), asked %d, back %d, %d threads for \"%s\", said \"%.300s\"", r, err, mwc_on, mwc_off, threads,
           named, text);
+    /* without MWC$Cores (an older MWC): sysconf, asked with MWC on, as UnixLib counts the workers only then */
+    unsetenv("MWC$Cores");
+    long host = sysconf(_SC_NPROCESSORS_ONLN);
+    mwc_on = mwc_off = mwc_now = 0;
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
+    threads = re_mwc_encoder_threads(NULL);
+    CHECK(host < 2 || (r == 0 && threads == (host > 8 ? 8 : host) && mwc_on == 2 && mwc_off == 2 && !mwc_now),
+          "mwc: without MWC$Cores: %d, %d threads (sysconf %ld), asked %d, back %d", r, threads, host, mwc_on, mwc_off);
     setenv("ReelEdit$MWC", "0", 1);
     mwc_on = mwc_off = 0;
     r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));

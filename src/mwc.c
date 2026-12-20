@@ -28,7 +28,15 @@ int re_mwc_cores(void)
     const char *level = getenv("MWC$Level"), *own = getenv("ReelEdit$MWC");
     if (!level || !*level || (own && !strcmp(own, "0")) || !pthread_mwc_default_np)
         return 0;
-    long n = sysconf(_SC_NPROCESSORS_ONLN); /* (with MWC: its workers and this core) */
+    /* MWC$Cores: the cores, this one included. UnixLib's sysconf counts the workers only once the program
+       has asked for MWC (pthread_mwc_default_np or UnixLib$MWC), so it says 1 here: found on the Pi, where
+       test86 ran libx264 with one thread. Without MWC$Cores (an older MWC), ask sysconf with MWC asked for. */
+    const char *cores = getenv("MWC$Cores");
+    long n = cores ? strtol(cores, NULL, 10) : 0;
+    if (n < 1 && pthread_mwc_default_np(1) == 0) {
+        n = sysconf(_SC_NPROCESSORS_ONLN);
+        pthread_mwc_default_np(0);
+    }
     if (n < 2)
         return 0;
     return n > MOST ? MOST : (int) n;

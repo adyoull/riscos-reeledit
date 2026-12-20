@@ -11,7 +11,7 @@ struct AVCodec;
 /* How many threads an encoder may use on MWC's cores: 0 (none: run as
    before, on this core alone) when MWC isn't loaded (MWC$Level unset),
    ReelEdit$MWC is 0, this UnixLib can't place threads, or there's only
-   one core */
+   one core. The cores are MWC$Cores (this one included) */
 int re_mwc_cores(void);
 
 /* The threads to give this codec, opened as an encoder: re_mwc_cores()

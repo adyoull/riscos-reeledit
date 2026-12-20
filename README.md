@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test87), and
+These are in the test versions after Beta 3 (0.3-test57 to test88), and
 in the User Guide:
 
 - **H.264 decoded through ReelHWAccel's hwvideo** (`h264_reelhw`), which
