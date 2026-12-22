@@ -39,10 +39,14 @@ the RISC OS behaviour is an option, off by default.
 
 ## UnixLib
 
-From 0.3-test89 ReelEdit is built with riscos-crossdev 1.17, whose
-toolchain has riscos-unixlib 5.0.3.15 (released; 0.3-test86 to test88
-used crossdev 1.16 and UnixLib 5.0.3.14): MWC's thread calls
-(`pthread_mwc_default_np`, used by `src/mwcwrap.c`), and the 5.0.3.13
+From 0.3-test91 ReelEdit is built with riscos-crossdev 1.18, whose
+toolchain has riscos-unixlib 5.0.3.16 (released). 0.3-test89 and test90
+used crossdev 1.17 with UnixLib 5.0.3.15, which can lose a thread's
+registers when it carries on after a SIGSEGV/SIGILL handler (ReelEdit sets
+none, but its threads now run beside core 0's); 0.3-test86 to test88
+used crossdev 1.16 and UnixLib 5.0.3.14. They give MWC's thread calls
+(`pthread_mwc_default_np` and `pthread_attr_setmwc_np`, used by
+`src/mwc.c` and `src/mwcwrap.c`), and the 5.0.3.13
 work below (faster small copies, NEON `memchr`/`memcmp`, the HAL's
 microsecond monotonic clock). `build/use-unixlib.sh` isn't needed for it;
 it stays for trying a newer UnixLib than the toolchain's.

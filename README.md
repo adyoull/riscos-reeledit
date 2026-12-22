@@ -17,7 +17,7 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test90), and
+These are in the test versions after Beta 3 (0.3-test57 to test91), and
 in the User Guide:
 
 - **H.264 decoded through ReelHWAccel's hwvideo** (`h264_reelhw`), which
@@ -29,7 +29,7 @@ in the User Guide:
   wipes, overlays, the preview's scaling, blur, colour and LUTs is shared
   between the cores, when editing as well as exporting. Without it ReelEdit runs as before
   (`*Set ReelEdit$MWC 0` keeps it on one core).
-- **The newest libraries:** riscos-crossdev 1.17 with UnixLib 5.0.3.15,
+- **The newest libraries:** riscos-crossdev 1.18 with UnixLib 5.0.3.16,
   riscos-ffmpeg 5.1.10-riscos26 (the release Reel 0.1.33 is in, with
   ReelHWAccel 0.2.57) and riscos-mesa 20.3.5-33.
 - **When the VideoCore's encoder stops part way** (it happens now and
@@ -164,7 +164,7 @@ again, and attach `<Wimp$ScrapDir>.ReelEditLog` to an
 ## Building
 
 Needs x86-64 Linux with [riscos-crossdev](https://github.com/adyoull/riscos-crossdev)
-(v1.17, `make prebuilt`: GCC 10.2 with riscos-unixlib 5.0.3.15), cmake,
+(v1.18, `make prebuilt`: GCC 10.2 with riscos-unixlib 5.0.3.16), cmake,
 pkg-config and python3; for the tests, gcc, libxml2's headers and the
 `ffmpeg` command (with libx264).
 
