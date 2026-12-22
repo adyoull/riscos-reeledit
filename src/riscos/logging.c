@@ -13,6 +13,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "app.h"
+#include "../mwc.h"
 #include "display.h"
 
 #include <libavutil/cpu.h>
@@ -88,6 +89,9 @@ static void open_log(void)
     L.opened = 1;
     app_log(APP " %s", RE_VERSION);
     app_log("NEON: %s", av_get_cpu_flags() & AV_CPU_FLAG_NEON ? "yes (MLT's NEON loops used)" : "no");
+    app_log("MWC: %s", getenv("MWC$Level") ? (re_mwc_cores() ? "loaded: MLT's slices and the ARM's encoders use its cores"
+                                                               : "loaded, not used (ReelEdit$MWC 0, or one core)")
+                                           : "not loaded: one core");
     struct timespec res = {0, 0};
     clock_getres(CLOCK_MONOTONIC, &res); /* (the "time a picture" lines' clock: UnixLib 5.0.3.13 says 1 us on a Pi 4) */
     app_log("clock: monotonic, %ld ns", res.tv_sec * 1000000000L + res.tv_nsec);

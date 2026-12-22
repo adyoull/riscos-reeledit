@@ -21,6 +21,7 @@
  */
 #include "mwc.h"
 
+#include <framework/mlt_slices.h>
 #include <libavcodec/avcodec.h>
 #include <stdlib.h>
 #include <string.h>
@@ -110,4 +111,36 @@ void re_mwc_note(const char *name, int threads)
     last.threads = threads;
     strncpy(last.name, name ? name : "", sizeof(last.name) - 1);
     last.name[sizeof(last.name) - 1] = 0;
+}
+
+/* ---- MLT's slices ---------------------------------------------------- */
+
+static int slice_threads;
+
+static void on_a_worker(void *attr)
+{
+    pthread_attr_setmwc_np((pthread_attr_t *) attr, 1);
+}
+
+void re_mwc_slices_end(void)
+{
+    if (slice_threads) {
+        mlt_slices_set_workers(0, NULL); /* (joined: no thread of ours outlives the program) */
+        slice_threads = 0;
+    }
+}
+
+int re_mwc_slices(void)
+{
+    static int at_exit;
+    if (slice_threads)
+        return slice_threads;
+    int n = re_mwc_cores();
+    if (n < 2 || !pthread_attr_setmwc_np)
+        return 0;
+    mlt_slices_set_workers(n - 1, on_a_worker);
+    slice_threads = mlt_slices_count_normal() - 1; /* (made: the caller is the other) */
+    if (!at_exit)
+        at_exit = !atexit(re_mwc_slices_end);
+    return slice_threads;
 }

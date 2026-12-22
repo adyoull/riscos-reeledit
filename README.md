@@ -17,15 +17,17 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ## In testing since Beta 3
 
-These are in the test versions after Beta 3 (0.3-test57 to test89), and
+These are in the test versions after Beta 3 (0.3-test57 to test90), and
 in the User Guide:
 
 - **H.264 decoded through ReelHWAccel's hwvideo** (`h264_reelhw`), which
   uses the machine's own decoder: the VideoCore on a Pi, the VPU on an
   ARMX6.
 - **The Pi 4's other cores (MWC):** with MultiWorkerCores loaded, libx264
-  exports, render previews and proxies encode on all four cores, and the
-  ARM's decoders there use them too. Without it ReelEdit runs as before
+  exports, render previews and proxies encode on all four cores, the
+  ARM's decoders there use them too, and the picture work of dissolves,
+  wipes, overlays, the preview's scaling, blur, colour and LUTs is shared
+  between the cores, when editing as well as exporting. Without it ReelEdit runs as before
   (`*Set ReelEdit$MWC 0` keeps it on one core).
 - **The newest libraries:** riscos-crossdev 1.17 with UnixLib 5.0.3.15,
   riscos-ffmpeg 5.1.10-riscos26 (the release Reel 0.1.33 is in, with
@@ -149,7 +151,7 @@ again, and attach `<Wimp$ScrapDir>.ReelEditLog` to an
 
 | Path | What |
 |---|---|
-| `patches/mlt/` | Patches to MLT 7.42.0 (see [PORTING.md](docs/PORTING.md)): static modules (no dlopen), no threads, the avformat module without threads, preferred (hardware) decoders with a fallback, no needless picture conversions, and faster compositing, scaling and fades (NEON) |
+| `patches/mlt/` | Patches to MLT 7.42.0 (see [PORTING.md](docs/PORTING.md)): static modules (no dlopen), no threads (bar slices on MWC's cores), the avformat module without threads, preferred (hardware) decoders with a fallback, no needless picture conversions, and faster compositing, scaling and fades (NEON) |
 | `build/` | Fetching the sources, the RISC OS build, the Linux build for the tests, the `!MLT` zip |
 | `src/engine.c` | ReelEdit's player: a project played from Wimp null events, a picture at a time |
 | `src/project.c` | The editing model (MLT's tractor and playlists): add, split, remove, save, open |

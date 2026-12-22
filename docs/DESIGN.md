@@ -142,9 +142,12 @@ export.
 RISC OS multitasks co-operatively: while ReelEdit holds the CPU, nothing
 else on the desktop moves. These rules keep that time short.
 
-1. **No threads.** MLT is built with `MLT_NO_THREADS`: it renders a frame
-   when ReelEdit asks for one, on ReelEdit's own time. (Tested on Linux: no
-   `pthread_create` at all while playing a project.)
+1. **No threads of MLT's own.** MLT is built with `MLT_NO_THREADS`: it
+   renders a frame when ReelEdit asks for one, on ReelEdit's own time.
+   (Tested on Linux: no `pthread_create` at all while playing a project.)
+   The one exception is with MWC loaded: a frame's slices (bands of rows)
+   then go to worker threads on MWC's other cores while ReelEdit's thread
+   takes its share and waits for them. See "Other cores (MWC)".
 2. **At most one picture per poll.** Each null event renders at most one
    frame. While playing, ReelEdit asks for its next null event at the next
    frame's time (`Wimp_PollIdle`), not sooner.
@@ -276,6 +279,24 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
   so it says 1 before the open: test87 ran libx264 with one thread because
   of it. Without `MWC$Cores` (an older MWC) `sysconf` is asked with MWC
   asked for.
+- **MLT's slices** (patches 0026, 0027; `re_mwc_slices`, called by
+  `re_mlt_start`): MLT gets `MWC$Cores - 1` worker threads, made with
+  `pthread_attr_setmwc_np(1)`, for its slices of a frame: the yuv420p
+  composite (picture-in-picture, titles, logos), dissolve, luma wipe, the
+  preview scaler, brightness and the producer's colour conversion.
+  ReelEdit's own blur, colour and LUT filters cut their work into the same
+  bands (`slices.c`: rows, or columns for the blur's vertical passes).
+  ReelEdit's thread takes a band too and waits on a condition variable for
+  the rest. Only arithmetic on the band's own rows runs there: no SWIs, no
+  Wimp, no decoders. The threads are joined at exit (`re_mwc_slices_end`).
+  - **Single core:** without MWC (or with `ReelEdit$MWC 0`) nothing is made
+    and every slice runs on ReelEdit's thread as one band, exactly as
+    before: the same code path, the same pictures.
+  - **Tested** (project_test `slices()`): 18 pictures (a dissolve, a soft
+    circle wipe, picture-in-picture, the blur, colour and a LUT, a 1440p
+    clip scaled for a preview) are the same to the bit with 3 workers as
+    with none, ReelEdit's bands were shared out, and `re_mwc_slices` makes
+    2 workers for `MWC$Cores` 3 and ends them.
 - **Not done:** thread names and priorities (`pthread_setname_np`,
   `pthread_setschedparam`) for these threads. libx264 and FFmpeg make them
   inside `avcodec_open2`, and ReelEdit never gets their handles.

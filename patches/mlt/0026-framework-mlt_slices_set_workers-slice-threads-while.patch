@@ -1,0 +1,227 @@
+From 41a578c227590cc6bf184669f76bc641b24e12a3 Mon Sep 17 00:00:00 2001
+From: Andrew Youll <andrewyoull86@gmail.com>
+Date: Tue, 22 Dec 2026 18:37:51 +0000
+Subject: [PATCH 26/27] framework: mlt_slices_set_workers, slice threads while
+ MLT's other threads are off
+
+With MLT_NO_THREADS, slices ran on the caller. A program with cores to
+spare (RISC OS with MultiWorkerCores) can now give slices worker threads
+of its own: mlt_slices_set_workers(count, attr) makes count threads, each
+with an attribute the program sets up (to run on another core), and the
+caller takes jobs as well. 0 runs them on the caller again; a pool made
+before is ended and its threads joined, and so is the pool at MLT's
+clean-up. Without MLT_NO_THREADS nothing changes.
+
+swscale's own threads stay at 1 while MLT's threads are off: they would be
+made by FFmpeg, not by the program.
+---
+ src/framework/mlt.vers                |  1 +
+ src/framework/mlt_slices.c            | 99 ++++++++++++++++++++++++++-
+ src/framework/mlt_slices.h            |  2 +
+ src/modules/avformat/filter_swscale.c |  4 +-
+ 4 files changed, 103 insertions(+), 3 deletions(-)
+
+diff --git a/src/framework/mlt.vers b/src/framework/mlt.vers
+index 64f6a9f..04464f8 100644
+--- a/src/framework/mlt.vers
++++ b/src/framework/mlt.vers
+@@ -467,6 +467,7 @@ MLT_6.6.0 {
+     mlt_image_format_planes;
+     mlt_image_format_id;
+     mlt_slices_count_normal;
++    mlt_slices_set_workers;
+     mlt_slices_count_rr;
+     mlt_slices_count_fifo;
+     mlt_slices_run_normal;
+diff --git a/src/framework/mlt_slices.c b/src/framework/mlt_slices.c
+index 8c6ddb3..666e7f6 100644
+--- a/src/framework/mlt_slices.c
++++ b/src/framework/mlt_slices.c
+@@ -60,6 +60,7 @@ struct mlt_slices_runtime_s
+ struct mlt_slices_s
+ {
+     int inline_run; /* no workers: every job runs on the caller */
++    int helped;     /* a pool set by mlt_slices_set_workers: the caller takes jobs too, and close ends the workers */
+     int f_exit;
+     int count;
+     int readys;
+@@ -72,6 +73,10 @@ struct mlt_slices_s
+     const char *name;
+ };
+ 
++/* mlt_slices_set_workers: worker threads for slices while MLT's other threads are off (0: none) */
++static int g_workers;
++static void (*g_worker_attr)(void *attr);
++
+ /** Whether MLT should do all its work on the calling thread.
+  *
+  * For systems where threads are expensive or unsafe (RISC OS, where they are
+@@ -217,13 +222,32 @@ static mlt_slices mlt_slices_init(int threads, int policy, int priority)
+     if (threads > MAX_SLICES)
+         threads = MAX_SLICES;
+ 
+-    if (mlt_threads_disabled()) {
++    if (mlt_threads_disabled() && g_workers <= 0) {
+         ctx->count = 1;
+         ctx->inline_run = 1;
+         return ctx;
+     }
+ 
+     ctx->count = threads;
++    if (mlt_threads_disabled()) {
++        /* Workers set by the program (mlt_slices_set_workers): made with its attribute (on other cores, say),
++           at normal priority; the caller takes jobs as well, so count them with it. */
++        ctx->helped = 1;
++        ctx->count = g_workers > MAX_SLICES - 1 ? MAX_SLICES - 1 : g_workers;
++        pthread_mutex_init(&ctx->cond_mutex, NULL);
++        pthread_cond_init(&ctx->cond_var_job, NULL);
++        pthread_cond_init(&ctx->cond_var_ready, NULL);
++        pthread_attr_init(&tattr);
++        if (g_worker_attr)
++            g_worker_attr(&tattr);
++        int made = 0;
++        for (i = 0; i < ctx->count; i++)
++            if (!pthread_create(&ctx->threads[made], &tattr, mlt_slices_worker, ctx))
++                made++;
++        pthread_attr_destroy(&tattr);
++        ctx->count = made + 1;
++        return ctx;
++    }
+ 
+     /* init attributes */
+     pthread_mutex_init(&ctx->cond_mutex, NULL);
+@@ -258,6 +282,15 @@ static mlt_slices mlt_slices_init(int threads, int policy, int priority)
+ 
+ static void mlt_slices_close(mlt_slices ctx)
+ {
++    if (ctx->helped) { /* (its workers end, so a program's threads are gone before it exits) */
++        pthread_mutex_lock(&ctx->cond_mutex);
++        ctx->f_exit = 1;
++        pthread_cond_broadcast(&ctx->cond_var_job);
++        pthread_mutex_unlock(&ctx->cond_mutex);
++        for (int i = 0; i < ctx->count - 1; i++)
++            pthread_join(ctx->threads[i], NULL);
++        pthread_cond_destroy(&ctx->cond_var_ready);
++    }
+     int j;
+ 
+     pthread_mutex_lock(&g_lock);
+@@ -359,6 +392,15 @@ static void mlt_slices_run(mlt_slices ctx, int jobs, mlt_slices_proc proc, void
+     /* notify workers */
+     pthread_cond_broadcast(&ctx->cond_var_job);
+ 
++    /* (a program's pool: the caller takes jobs too, rather than only waiting) */
++    while (ctx->helped && r->curr < r->jobs) {
++        int idx = r->curr++;
++        pthread_mutex_unlock(&ctx->cond_mutex);
++        proc(ctx->count - 1, idx, r->jobs, cookie);
++        pthread_mutex_lock(&ctx->cond_mutex);
++        r->done++;
++    }
++
+     /* wait for end of task */
+     while (!ctx->f_exit && (r->done < r->jobs)) {
+         pthread_cond_wait(&ctx->cond_var_ready, &ctx->cond_mutex);
+@@ -370,9 +412,64 @@ static void mlt_slices_run(mlt_slices ctx, int jobs, mlt_slices_proc proc, void
+                       ctx->name);
+     }
+ 
++    /* (its runtime is on this stack: off the list, if no worker took it off) */
++    if (ctx->helped) {
++        struct mlt_slices_runtime_s **q = &ctx->head, *prev = NULL;
++        while (*q && *q != r) {
++            prev = *q;
++            q = &(*q)->next;
++        }
++        if (*q) {
++            *q = r->next;
++            if (ctx->tail == r)
++                ctx->tail = prev;
++        }
++    }
++
+     pthread_mutex_unlock(&ctx->cond_mutex);
+ }
+ 
++/** Worker threads for slices while MLT's other threads are off.
++ *
++ * With MLT_NO_THREADS, slices run on the caller. A program that has spare
++ * cores of its own (RISC OS with MultiWorkerCores, say) can give them
++ * worker threads: \p count of them, each made with an attribute that \p attr
++ * (if not NULL) sets up, the caller taking jobs as well. 0 runs slices on
++ * the caller again. A pool made before is ended (its threads joined), so
++ * call it when no slices are running. Without MLT_NO_THREADS it changes
++ * nothing.
++ *
++ * \public \memberof mlt_slices_s
++ * \param count the worker threads, 0 for none
++ * \param attr called with each worker's pthread_attr_t *, or NULL
++ */
++
++void mlt_slices_set_workers(int count, void (*attr)(void *attr))
++{
++    pthread_mutex_lock(&g_lock);
++    g_workers = count > 0 ? count : 0;
++    g_worker_attr = attr;
++    if (mlt_threads_disabled() && globals[mlt_policy_normal]) {
++        mlt_slices old = globals[mlt_policy_normal];
++        globals[mlt_policy_normal] = mlt_slices_init(0, SCHED_OTHER, -1);
++        mlt_factory_register_for_clean_up(globals[mlt_policy_normal], (mlt_destructor) mlt_slices_close);
++        /* (the old one stays registered for clean-up; ended now, freed then) */
++        if (old->helped) {
++            pthread_mutex_lock(&old->cond_mutex);
++            old->f_exit = 1;
++            pthread_cond_broadcast(&old->cond_var_job);
++            pthread_mutex_unlock(&old->cond_mutex);
++            for (int i = 0; i < old->count - 1; i++)
++                pthread_join(old->threads[i], NULL);
++            old->helped = 0;
++            old->count = 1;
++            old->inline_run = 1;
++            old->f_exit = 0;
++        }
++    }
++    pthread_mutex_unlock(&g_lock);
++}
++
+ /** Get a global shared sliced threading context.
+  *
+  * There are separate contexts for each scheduling policy.
+diff --git a/src/framework/mlt_slices.h b/src/framework/mlt_slices.h
+index 68ea736..4b418ac 100644
+--- a/src/framework/mlt_slices.h
++++ b/src/framework/mlt_slices.h
+@@ -39,6 +39,8 @@ typedef int (*mlt_slices_proc)(int id, int idx, int jobs, void *cookie);
+ 
+ MLT_EXPORT int mlt_threads_disabled(void);
+ 
++MLT_EXPORT void mlt_slices_set_workers(int count, void (*attr)(void *attr));
++
+ MLT_EXPORT int mlt_slices_count_normal();
+ 
+ MLT_EXPORT int mlt_slices_count_rr();
+diff --git a/src/modules/avformat/filter_swscale.c b/src/modules/avformat/filter_swscale.c
+index daa3441..55f95ad 100644
+--- a/src/modules/avformat/filter_swscale.c
++++ b/src/modules/avformat/filter_swscale.c
+@@ -251,7 +251,7 @@ static int filter_scale(mlt_frame frame,
+             av_opt_set_int(context, "dst_format", avformat, 0);
+             av_opt_set_int(context, "sws_flags", interp, 0);
+ #if LIBSWSCALE_VERSION_MAJOR >= 6
+-            av_opt_set_int(context, "threads", MIN(mlt_slices_count_normal(), MAX_THREADS), 0);
++            av_opt_set_int(context, "threads", mlt_threads_disabled() ? 1 : MIN(mlt_slices_count_normal(), MAX_THREADS), 0);
+ #endif
+             result = sws_init_context(context, NULL, NULL);
+             if (result < 0) {
+@@ -414,7 +414,7 @@ static int filter_scale(mlt_frame frame,
+                 av_opt_set_int(context, "dst_format", avformat, 0);
+                 av_opt_set_int(context, "sws_flags", interp, 0);
+ #if LIBSWSCALE_VERSION_MAJOR >= 6
+-                av_opt_set_int(context, "threads", MIN(mlt_slices_count_normal(), MAX_THREADS), 0);
++                av_opt_set_int(context, "threads", mlt_threads_disabled() ? 1 : MIN(mlt_slices_count_normal(), MAX_THREADS), 0);
+ #endif
+                 result = sws_init_context(context, NULL, NULL);
+                 if (result < 0) {
+-- 
+2.43.0
+

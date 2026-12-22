@@ -21,6 +21,7 @@
 #include "../src/project.h"
 #include "../src/scale.h"
 #include "../src/neon.h"
+#include "../src/mwc.h"
 #include <framework/mlt.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -148,6 +149,7 @@ int main(int argc, char **argv)
     re_looks_register();
     re_fx_register();
     re_lut_register();
+    printf("bench: MLT's slices on %d of MWC's cores\n", re_mwc_slices()); /* (0 without MWC, or ReelEdit$MWC 0) */
     /* (as ReelEdit: NEON where there is, quick scaling; BENCH_C or
        BENCH_ACCURATE set to any value leaves either out, to compare) */
     int fast = !getenv("BENCH_ACCURATE"), sound = getenv("BENCH_SOUND") != NULL;

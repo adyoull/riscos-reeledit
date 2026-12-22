@@ -18,6 +18,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "project.h"
+#include "slices.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -157,10 +158,26 @@ static int tables(mlt_filter filter, lut_state *st)
     return st->ours;
 }
 
-static void look_up(uint8_t *p, size_t n, const uint8_t *t)
+struct look_s
 {
-    for (size_t i = 0; i < n; i++)
-        p[i] = t[p[i]];
+    uint8_t *p;
+    int w;
+    const uint8_t *t;
+};
+
+/* (rows y0 .. y0 + n - 1 of a plane w wide: bands of them, slices.h) */
+static void look_rows(void *ctx, int y0, int n)
+{
+    const struct look_s *l = ctx;
+    uint8_t *p = l->p + (size_t) y0 * l->w;
+    for (size_t i = 0; i < (size_t) n * l->w; i++)
+        p[i] = l->t[p[i]];
+}
+
+static void look_up(uint8_t *p, int w, int h, const uint8_t *t)
+{
+    struct look_s l = {p, w, t};
+    re_slices(h, look_rows, &l);
 }
 
 static int get_image(mlt_frame frame, uint8_t **image, mlt_image_format *format, int *width, int *height,
@@ -189,9 +206,9 @@ static int get_image(mlt_frame frame, uint8_t **image, mlt_image_format *format,
     }
     if (*format == mlt_image_yuv420p) {
         uint8_t *u = *image + (size_t) w * h, *v = u + (size_t) (w / 2) * (h / 2);
-        look_up(*image, (size_t) w * h, t[0]);
-        look_up(u, (size_t) (w / 2) * (h / 2), t[1]);
-        look_up(v, (size_t) (w / 2) * (h / 2), t[2]);
+        look_up(*image, w, h, t[0]);
+        look_up(u, w / 2, h / 2, t[1]);
+        look_up(v, w / 2, h / 2, t[2]);
     } else if (*format == mlt_image_yuv422) { /* (Y U Y V) */
         uint8_t *p = *image;
         for (size_t i = 0; i < (size_t) w * h / 2; i++, p += 4) {

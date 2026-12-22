@@ -59,6 +59,26 @@ char *mlt_environment(const char *name)
     return strcmp(name, "MLT_NEON") ? NULL : neon_wanted ? (char *) "1" : (char *) "0";
 }
 
+/* (and its slices, on the caller: in pieces of 3, so the slice code is checked too) */
+int mlt_slices_count_normal(void)
+{
+    return 3;
+}
+void mlt_slices_run_normal(int jobs, int (*proc)(int, int, int, void *), void *cookie)
+{
+    if (jobs <= 0)
+        jobs = 3;
+    for (int i = 0; i < jobs; i++)
+        proc(0, i, jobs, cookie);
+}
+int mlt_slices_size_slice(int jobs, int index, int input_size, int *start)
+{
+    int size = (input_size + jobs - 1) / jobs, my = index * size;
+    if (start)
+        *start = my;
+    return input_size - my < 0 ? 0 : input_size - my < size ? input_size - my : size;
+}
+
 int main(void)
 {
     if (!mlt_core_neon()) {

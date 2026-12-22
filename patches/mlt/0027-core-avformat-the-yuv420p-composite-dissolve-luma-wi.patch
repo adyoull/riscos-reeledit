@@ -1,0 +1,474 @@
+From 9aebb611141031816c70664035dbb2dddfd8e5d8 Mon Sep 17 00:00:00 2001
+From: Andrew Youll <andrewyoull86@gmail.com>
+Date: Tue, 22 Dec 2026 18:37:51 +0000
+Subject: [PATCH 27/27] core, avformat: the yuv420p composite, dissolve, luma
+ wipe and preview scaler in slices
+
+composite_yuv420p, dissolve_yuv420p, luma_composite_yuv420p and
+mlt_fast_scale_plane's bilinear pass now run as slices of rows (a job per
+16 rows at most, one a thread), each with buffers of its own made before
+any row changes. On one thread (MLT_NO_THREADS with no workers, the
+default) there is one job, the whole picture, as before.
+---
+ src/modules/avformat/fast_scale.c       |  73 +++++++++----
+ src/modules/core/transition_composite.c | 137 ++++++++++++++++--------
+ src/modules/core/transition_luma.c      | 129 +++++++++++++++-------
+ 3 files changed, 234 insertions(+), 105 deletions(-)
+
+diff --git a/src/modules/avformat/fast_scale.c b/src/modules/avformat/fast_scale.c
+index ef84b72..3e30684 100644
+--- a/src/modules/avformat/fast_scale.c
++++ b/src/modules/avformat/fast_scale.c
+@@ -20,6 +20,7 @@
+ #include "fast_scale.h"
+ 
+ #include <framework/mlt_factory.h>
++#include <framework/mlt_slices.h>
+ #include <math.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -136,6 +137,48 @@ static void positions(int s, int d, int32_t *idx, uint16_t *wt)
+     }
+ }
+ 
++struct scale_rows_s
++{
++    const uint8_t *src;
++    int sw, sh, dw, dh;
++    uint8_t *dst, *rows; /* (each job's row: sw + 16) */
++    const int32_t *xi;
++    const uint16_t *xw;
++};
++
++/* (a slice of the picture's rows: rows never overlap, so slices may run on other threads) */
++static int scale_rows(int id, int idx, int jobs, void *cookie)
++{
++    struct scale_rows_s *c = cookie;
++    const uint8_t *src = c->src;
++    int sw = c->sw, sh = c->sh, dw = c->dw, dh = c->dh;
++    uint8_t *row = c->rows + (size_t) idx * (sw + 16);
++    int first, n = mlt_slices_size_slice(jobs, idx, dh, &first);
++    (void) id;
++    for (int y = first; y < first + n; y++) {
++        double p = (y + 0.5) * sh / dh - 0.5;
++        if (p < 0)
++            p = 0;
++        int k = (int) p, w = (int) lround((p - k) * 256);
++        if (w == 256) {
++            k++;
++            w = 0;
++        }
++        if (k >= sh - 1) {
++            k = sh - 1;
++            w = 0;
++        }
++        const uint8_t *a = src + (size_t) k * sw;
++        if (w)
++            mix_rows(a, a + sw, row, sw, w);
++        else
++            memcpy(row, a, sw);
++        row[sw] = row[sw - 1];
++        sample_row(row, c->xi, c->xw, c->dst + (size_t) y * dw, dw);
++    }
++    return 0;
++}
++
+ int mlt_fast_scale_plane(const uint8_t *src, int sw, int sh, uint8_t *dst, int dw, int dh)
+ {
+     uint8_t *tmp = NULL;
+@@ -166,9 +209,14 @@ int mlt_fast_scale_plane(const uint8_t *src, int sw, int sh, uint8_t *dst, int d
+         free(tmp);
+         return 0;
+     }
++    int jobs = dh / 16, threads = mlt_slices_count_normal();
++    if (jobs > threads)
++        jobs = threads;
++    if (jobs < 1)
++        jobs = 1;
+     int32_t *xi = malloc(sizeof(int32_t) * dw);
+     uint16_t *xw = malloc(sizeof(uint16_t) * dw);
+-    uint8_t *row = malloc((size_t) sw + 16);
++    uint8_t *row = malloc((size_t) jobs * (sw + 16));
+     if (!xi || !xw || !row) {
+         free(xi);
+         free(xw);
+@@ -177,27 +225,8 @@ int mlt_fast_scale_plane(const uint8_t *src, int sw, int sh, uint8_t *dst, int d
+         return -1;
+     }
+     positions(sw, dw, xi, xw);
+-    for (int y = 0; y < dh; y++) {
+-        double p = (y + 0.5) * sh / dh - 0.5;
+-        if (p < 0)
+-            p = 0;
+-        int k = (int) p, w = (int) lround((p - k) * 256);
+-        if (w == 256) {
+-            k++;
+-            w = 0;
+-        }
+-        if (k >= sh - 1) {
+-            k = sh - 1;
+-            w = 0;
+-        }
+-        const uint8_t *a = src + (size_t) k * sw;
+-        if (w)
+-            mix_rows(a, a + sw, row, sw, w);
+-        else
+-            memcpy(row, a, sw);
+-        row[sw] = row[sw - 1];
+-        sample_row(row, xi, xw, dst + (size_t) y * dw, dw);
+-    }
++    struct scale_rows_s c = {src, sw, sh, dw, dh, dst, row, xi, xw};
++    mlt_slices_run_normal(jobs, scale_rows, &c);
+     free(xi);
+     free(xw);
+     free(row);
+diff --git a/src/modules/core/transition_composite.c b/src/modules/core/transition_composite.c
+index cba7ccd..9b3c180 100644
+--- a/src/modules/core/transition_composite.c
++++ b/src/modules/core/transition_composite.c
+@@ -967,43 +967,30 @@ static void composite_calculate(mlt_transition self, struct geometry_s *result,
+    chroma lines up), each plane blended where it falls: luma by the pixel's
+    alpha, chroma by the average of its 2x2 pixels'. As composite_line_yuv
+    mixes (no luma wipe). */
+-static void composite_yuv420p(uint8_t *dest,
+-                              int width_dest,
+-                              int height_dest,
+-                              uint8_t *src,
+-                              int width_src,
+-                              int height_src,
+-                              uint8_t *alpha_b,
+-                              uint8_t *alpha_a,
+-                              const struct geometry_s *g)
++struct composite_yuv420p_s
+ {
+-    int weight = ((1 << 16) * g->item.o + 50) / 100;
+-    int x = rint(g->item.x * width_dest / g->nw), y = rint(g->item.y * height_dest / g->nh);
+-    int sx = 0, sy = 0, w = width_src, h = height_src;
+-    x &= ~1;
+-    y &= ~1;
+-    if (x < 0) {
+-        sx = -x;
+-        w -= sx;
+-        x = 0;
+-    }
+-    if (y < 0) {
+-        sy = -y;
+-        h -= sy;
+-        y = 0;
+-    }
+-    if (x + w > width_dest)
+-        w = width_dest - x;
+-    if (y + h > height_dest)
+-        h = height_dest - y;
+-    if (w <= 0 || h <= 0 || weight <= 0)
+-        return;
+     struct mlt_image_s d, s;
+-    mlt_image_set_values(&d, dest, mlt_image_yuv420p, width_dest, height_dest);
+-    mlt_image_set_values(&s, src, mlt_image_yuv420p, width_src, height_src);
+-    for (int j = 0; j < h; j++) {
+-        uint8_t *dp = d.planes[0] + (size_t) (y + j) * d.strides[0] + x;
+-        const uint8_t *sp = s.planes[0] + (size_t) (sy + j) * s.strides[0] + sx;
++    int width_dest, height_dest, width_src, height_src;
++    const uint8_t *alpha_b;
++    uint8_t *alpha_a;
++    int weight, x, y, sx, sy, w, h, cw, ch;
++};
++
++/* (a slice of it: its share of the luma rows and of the chroma rows; rows never overlap, so slices can run on
++   other threads, mlt_slices_set_workers's) */
++static int composite_yuv420p_slice(int id, int idx, int jobs, void *cookie)
++{
++    struct composite_yuv420p_s *c = cookie;
++    struct mlt_image_s *d = &c->d, *s = &c->s;
++    const uint8_t *alpha_b = c->alpha_b;
++    uint8_t *alpha_a = c->alpha_a;
++    int weight = c->weight, x = c->x, y = c->y, sx = c->sx, sy = c->sy, w = c->w;
++    int width_dest = c->width_dest, width_src = c->width_src, height_src = c->height_src;
++    int j0, rows = mlt_slices_size_slice(jobs, idx, c->h, &j0);
++    (void) id;
++    for (int j = j0; j < j0 + rows; j++) {
++        uint8_t *dp = d->planes[0] + (size_t) (y + j) * d->strides[0] + x;
++        const uint8_t *sp = s->planes[0] + (size_t) (sy + j) * s->strides[0] + sx;
+         const uint8_t *a = alpha_b ? alpha_b + (size_t) (sy + j) * width_src + sx : NULL;
+         uint8_t *aa = alpha_a ? alpha_a + (size_t) (y + j) * width_dest + x : NULL;
+         if (!a && weight >= (1 << 16)) { /* (opaque: a copy) */
+@@ -1024,21 +1011,17 @@ static void composite_yuv420p(uint8_t *dest,
+                 aa[i] |= mix >> 8;
+         }
+     }
+-    int cw = (w + 1) / 2, ch = (h + 1) / 2;
+-    if (x / 2 + cw > width_dest / 2)
+-        cw = width_dest / 2 - x / 2;
+-    if (y / 2 + ch > height_dest / 2) /* (the rows of chroma there are: an odd height has none for its last) */
+-        ch = height_dest / 2 - y / 2;
+-    for (int j = 0; j < ch; j++) {
++    int cw = c->cw, c0, crows = mlt_slices_size_slice(jobs, idx, c->ch, &c0);
++    for (int j = c0; j < c0 + crows; j++) {
+         int r0 = sy + 2 * j, r1 = r0 + 1 < height_src ? r0 + 1 : r0;
+-        uint8_t *du = d.planes[1] + (size_t) (y / 2 + j) * d.strides[1] + x / 2;
+-        uint8_t *dv = d.planes[2] + (size_t) (y / 2 + j) * d.strides[2] + x / 2;
++        uint8_t *du = d->planes[1] + (size_t) (y / 2 + j) * d->strides[1] + x / 2;
++        uint8_t *dv = d->planes[2] + (size_t) (y / 2 + j) * d->strides[2] + x / 2;
+         /* (an odd size has no chroma for its last row or column: the one before's) */
+         int sr = sy / 2 + j < height_src / 2 ? sy / 2 + j : height_src / 2 - 1, slast = width_src / 2 - 1 - sx / 2;
+         if (sr < 0 || slast < 0)
+             break;
+-        const uint8_t *su = s.planes[1] + (size_t) sr * s.strides[1] + sx / 2;
+-        const uint8_t *sv = s.planes[2] + (size_t) sr * s.strides[2] + sx / 2;
++        const uint8_t *su = s->planes[1] + (size_t) sr * s->strides[1] + sx / 2;
++        const uint8_t *sv = s->planes[2] + (size_t) sr * s->strides[2] + sx / 2;
+         const uint8_t *a0 = alpha_b ? alpha_b + (size_t) r0 * width_src : NULL;
+         const uint8_t *a1 = alpha_b ? alpha_b + (size_t) r1 * width_src : NULL;
+         int i = 0, whole = (width_src - sx) / 2; /* (chroma pixels with both luma columns in the picture) */
+@@ -1050,8 +1033,8 @@ static void composite_yuv420p(uint8_t *dest,
+         for (; i < cw; i++) {
+             int al = 255;
+             if (a0) {
+-                int c0 = sx + 2 * i, c1 = c0 + 1 < width_src ? c0 + 1 : c0;
+-                al = (a0[c0] + a0[c1] + a1[c0] + a1[c1] + 2) >> 2;
++                int q0 = sx + 2 * i, q1 = q0 + 1 < width_src ? q0 + 1 : q0;
++                al = (a0[q0] + a0[q1] + a1[q0] + a1[q1] + 2) >> 2;
+                 if (!al)
+                     continue;
+             }
+@@ -1065,6 +1048,66 @@ static void composite_yuv420p(uint8_t *dest,
+             }
+         }
+     }
++    return 0;
++}
++
++static void composite_yuv420p(uint8_t *dest,
++                              int width_dest,
++                              int height_dest,
++                              uint8_t *src,
++                              int width_src,
++                              int height_src,
++                              uint8_t *alpha_b,
++                              uint8_t *alpha_a,
++                              const struct geometry_s *g)
++{
++    int weight = ((1 << 16) * g->item.o + 50) / 100;
++    int x = rint(g->item.x * width_dest / g->nw), y = rint(g->item.y * height_dest / g->nh);
++    int sx = 0, sy = 0, w = width_src, h = height_src;
++    x &= ~1;
++    y &= ~1;
++    if (x < 0) {
++        sx = -x;
++        w -= sx;
++        x = 0;
++    }
++    if (y < 0) {
++        sy = -y;
++        h -= sy;
++        y = 0;
++    }
++    if (x + w > width_dest)
++        w = width_dest - x;
++    if (y + h > height_dest)
++        h = height_dest - y;
++    if (w <= 0 || h <= 0 || weight <= 0)
++        return;
++    struct composite_yuv420p_s c = {.width_dest = width_dest,
++                                    .height_dest = height_dest,
++                                    .width_src = width_src,
++                                    .height_src = height_src,
++                                    .alpha_b = alpha_b,
++                                    .alpha_a = alpha_a,
++                                    .weight = weight,
++                                    .x = x,
++                                    .y = y,
++                                    .sx = sx,
++                                    .sy = sy,
++                                    .w = w,
++                                    .h = h};
++    mlt_image_set_values(&c.d, dest, mlt_image_yuv420p, width_dest, height_dest);
++    mlt_image_set_values(&c.s, src, mlt_image_yuv420p, width_src, height_src);
++    c.cw = (w + 1) / 2;
++    c.ch = (h + 1) / 2;
++    if (x / 2 + c.cw > width_dest / 2)
++        c.cw = width_dest / 2 - x / 2;
++    if (y / 2 + c.ch > height_dest / 2) /* (the rows of chroma there are: an odd height has none for its last) */
++        c.ch = height_dest / 2 - y / 2;
++    /* (in slices of at least 16 rows: the threads aren't worth it for a small logo) */
++    int jobs = h / 16, threads = mlt_slices_count_normal();
++    if (jobs > threads)
++        jobs = threads;
++    mlt_slices_run_normal(jobs > 1 ? jobs : 1, composite_yuv420p_slice, &c);
+ }
+ 
+ /* The yuv420p way (asked for yuv420p, a plain composite: no luma, operator,
+diff --git a/src/modules/core/transition_luma.c b/src/modules/core/transition_luma.c
+index 8a7c2cf..66d1a63 100644
+--- a/src/modules/core/transition_luma.c
++++ b/src/modules/core/transition_luma.c
+@@ -199,6 +199,40 @@ static inline int dissolve_yuv422(mlt_frame frame,
+  * the caller then uses the yuv422 path.
+  */
+ 
++struct mix_yuv420p_s
++{
++    uint8_t *dest;
++    const uint8_t *src;
++    int size, mix;
++};
++
++/* (a slice of the planes, as one run of bytes: its share, in 64-byte pieces) */
++static int mix_yuv420p_slice(int id, int idx, int jobs, void *cookie)
++{
++    struct mix_yuv420p_s *m = cookie;
++    int pieces = (m->size + 63) / 64, first, n = mlt_slices_size_slice(jobs, idx, pieces, &first);
++    int start = first * 64, end = (first + n) * 64 < m->size ? (first + n) * 64 : m->size;
++    (void) id;
++    if (end <= start)
++        return 0;
++    uint8_t *d = m->dest + start;
++    const uint8_t *s = m->src + start;
++    int len = end - start, mix = m->mix;
++    if (!mlt_core_neon_mix(d, s, len, mix))
++        for (int i = 0; i < len; i++)
++            d[i] = (s[i] * mix + d[i] * ((1 << 16) - mix)) >> 16;
++    return 0;
++}
++
++/* (jobs for rows of a picture: one per 16 rows, at most one a thread) */
++static int jobs_for_rows(int rows)
++{
++    int jobs = rows / 16, threads = mlt_slices_count_normal();
++    if (jobs > threads)
++        jobs = threads;
++    return jobs > 1 ? jobs : 1;
++}
++
+ static int dissolve_yuv420p(mlt_frame frame, mlt_frame that, float weight, int width, int height)
+ {
+     mlt_image_format format = mlt_image_yuv420p;
+@@ -219,11 +253,8 @@ static int dissolve_yuv420p(mlt_frame frame, mlt_frame that, float weight, int w
+         || (alpha_src && !is_opaque(alpha_src, width, height)))
+         return 1;
+ 
+-    int mix = weight * (1 << 16);
+-    int size = width * height + 2 * (width / 2) * (height / 2);
+-    if (!mlt_core_neon_mix(p_dest, p_src, size, mix))
+-        for (int i = 0; i < size; i++)
+-            p_dest[i] = (p_src[i] * mix + p_dest[i] * ((1 << 16) - mix)) >> 16;
++    struct mix_yuv420p_s m = {p_dest, p_src, width * height + 2 * (width / 2) * (height / 2), weight * (1 << 16)};
++    mlt_slices_run_normal(jobs_for_rows(height), mix_yuv420p_slice, &m);
+     return 0;
+ }
+ 
+@@ -547,6 +578,46 @@ static void mix_row_runs(uint8_t *d, const uint8_t *s, const uint16_t *w, int n)
+  * yuv420p, isn't opaque, or the sizes differ: the yuv422 path then.
+  */
+ 
++struct luma_yuv420p_s
++{
++    uint8_t *dest;
++    const uint8_t *src;
++    const uint16_t *table, *luma_bitmap;
++    int luma_width, luma_height, width, height;
++    int32_t x_diff, y_diff;
++    uint16_t *rows; /* (each job's row of weights and of chroma weights: width + width / 2) */
++};
++
++/* (a slice: its share of the pairs of rows, with rows of weights of its own) */
++static int luma_yuv420p_slice(int id, int idx, int jobs, void *cookie)
++{
++    struct luma_yuv420p_s *l = cookie;
++    int width = l->width, height = l->height, cw = width / 2, ch = height / 2;
++    int first, pairs = mlt_slices_size_slice(jobs, idx, ch, &first);
++    (void) id;
++    if (pairs <= 0)
++        return 0;
++    uint16_t *w_row = l->rows + (size_t) idx * (width + cw), *c_row = w_row + width;
++    uint8_t *du = l->dest + width * height, *dv = du + cw * ch;
++    const uint8_t *su = l->src + width * height, *sv = su + cw * ch;
++    for (int y = 2 * first; y < 2 * (first + pairs); y++) {
++        int ly = (int) (((int64_t) y * l->y_diff) >> 16);
++        const uint16_t *lm = l->luma_bitmap + (ly < l->luma_height ? ly : l->luma_height - 1) * l->luma_width;
++        int32_t x_offset = 0;
++        for (int x = 0; x < width; x++, x_offset += l->x_diff)
++            w_row[x] = l->table[lm[x_offset >> 16] >> 6];
++        mix_row_runs(l->dest + y * width, l->src + y * width, w_row, width);
++        if (y & 1)
++            continue;
++        for (int x = 0; x < cw; x++)
++            c_row[x] = w_row[2 * x];
++        int cy = y / 2;
++        for (int c = 0; c < 2; c++)
++            mix_row_runs((c ? dv : du) + cy * cw, (c ? sv : su) + cy * cw, c_row, cw);
++    }
++    return 0;
++}
++
+ static int luma_composite_yuv420p(mlt_frame a_frame,
+                                   mlt_frame b_frame,
+                                   int luma_width,
+@@ -573,13 +644,12 @@ static int luma_composite_yuv420p(mlt_frame a_frame,
+     if ((alpha_dst && !is_opaque(alpha_dst, width, height))
+         || (alpha_src && !is_opaque(alpha_src, width, height)))
+         return 1;
++    int jobs = jobs_for_rows(height / 2);
+     uint16_t *table = mlt_pool_alloc(1024 * sizeof(uint16_t));
+-    uint16_t *w_row = mlt_pool_alloc(width * sizeof(uint16_t));
+-    uint16_t *c_row = mlt_pool_alloc((width / 2) * sizeof(uint16_t));
+-    if (!table || !w_row || !c_row) {
++    uint16_t *rows = mlt_pool_alloc((size_t) jobs * (width + width / 2) * sizeof(uint16_t));
++    if (!table || !rows) {
+         mlt_pool_release(table);
+-        mlt_pool_release(w_row);
+-        mlt_pool_release(c_row);
++        mlt_pool_release(rows);
+         return 1;
+     }
+     uint32_t i_softness = softness * (1 << 16), field_pos = (1 << 16) * (pos * (1.f + softness));
+@@ -587,33 +657,20 @@ static int luma_composite_yuv420p(mlt_frame a_frame,
+         int32_t weight = (k << 6) + 32;
+         table[k] = (smoothstep(weight, i_softness + weight, field_pos) + 128) >> 8;
+     }
+-    int32_t x_diff = (luma_width << 16) / width, y_diff = (luma_height << 16) / height;
+-    int cw = width / 2, ch = height / 2;
+-    uint8_t *du = p_dest + width * height, *dv = du + cw * ch;
+-    const uint8_t *su = p_src + width * height, *sv = su + cw * ch;
+-    for (int y = 0; y < height; y++) {
+-        int ly = (int) (((int64_t) y * y_diff) >> 16);
+-        const uint16_t *l = luma_bitmap + (ly < luma_height ? ly : luma_height - 1) * luma_width;
+-        int32_t x_offset = 0;
+-        for (int x = 0; x < width; x++, x_offset += x_diff)
+-            w_row[x] = table[l[x_offset >> 16] >> 6];
+-        uint8_t *d = p_dest + y * width;
+-        const uint8_t *s = p_src + y * width;
+-        mix_row_runs(d, s, w_row, width);
+-        if (y & 1)
+-            continue;
+-        for (int x = 0; x < cw; x++)
+-            c_row[x] = w_row[2 * x];
+-        int cy = y / 2;
+-        for (int c = 0; c < 2; c++) {
+-            uint8_t *dc = (c ? dv : du) + cy * cw;
+-            const uint8_t *sc = (c ? sv : su) + cy * cw;
+-            mix_row_runs(dc, sc, c_row, cw);
+-        }
+-    }
++    struct luma_yuv420p_s l = {p_dest,
++                               p_src,
++                               table,
++                               luma_bitmap,
++                               luma_width,
++                               luma_height,
++                               width,
++                               height,
++                               (luma_width << 16) / width,
++                               (luma_height << 16) / height,
++                               rows};
++    mlt_slices_run_normal(jobs, luma_yuv420p_slice, &l);
+     mlt_pool_release(table);
+-    mlt_pool_release(w_row);
+-    mlt_pool_release(c_row);
++    mlt_pool_release(rows);
+     return 0;
+ }
+ 
+-- 
+2.43.0
+

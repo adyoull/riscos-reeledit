@@ -21,6 +21,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "project.h"
+#include "slices.h"
 
 #include <ctype.h>
 #include <math.h>
@@ -206,12 +207,21 @@ static inline int look(const uint8_t *t, int y, int u, int v, int k)
     return (a * (8 - fy) + b * fy + 256) >> 9;
 }
 
-void re_cube_yuv420p(const uint8_t *table, uint8_t *img, int w, int h, int strength)
+struct cube_rows
 {
-    int s = strength < 0 ? 0 : strength > 100 ? 100 : strength;
-    int a = s * 256 / 100; /* (of 256) */
-    uint8_t *Y = img, *U = img + w * h, *V = U + (w / 2) * (h / 2);
-    for (int cy = 0; cy < h / 2; cy++)
+    const uint8_t *table;
+    uint8_t *img;
+    int w, h, a;
+};
+
+/* (chroma rows c0 .. c0 + n - 1 and their luma rows: bands of them, slices.h) */
+static void cube_rows(void *ctx, int c0, int n)
+{
+    const struct cube_rows *c = ctx;
+    const uint8_t *table = c->table;
+    int w = c->w, h = c->h, a = c->a;
+    uint8_t *Y = c->img, *U = c->img + w * h, *V = U + (w / 2) * (h / 2);
+    for (int cy = c0; cy < c0 + n; cy++)
         for (int cx = 0; cx < w / 2; cx++) {
             uint8_t *u = U + cy * (w / 2) + cx, *v = V + cy * (w / 2) + cx;
             uint8_t *y0 = Y + (size_t) (cy * 2) * w + cx * 2, *y1 = y0 + w;
@@ -225,6 +235,13 @@ void re_cube_yuv420p(const uint8_t *table, uint8_t *img, int w, int h, int stren
             *u = (uint8_t) (*u + (((tu - *u) * a) >> 8));
             *v = (uint8_t) (*v + (((tv - *v) * a) >> 8));
         }
+}
+
+void re_cube_yuv420p(const uint8_t *table, uint8_t *img, int w, int h, int strength)
+{
+    int s = strength < 0 ? 0 : strength > 100 ? 100 : strength;
+    struct cube_rows c = {table, img, w, h, s * 256 / 100 /* (of 256) */};
+    re_slices(h / 2, cube_rows, &c);
 }
 
 uint8_t *re_cube_table(const char *file, int bt709)

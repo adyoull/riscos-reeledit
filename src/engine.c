@@ -23,6 +23,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "engine.h"
+#include "mwc.h"
 #include "still.h"
 #include "title.h"
 #include "project.h"
@@ -145,6 +146,7 @@ int re_mlt_start(void)
         re_looks_register();
         re_fx_register();
         re_lut_register();
+        re_mwc_slices(); /* (MLT's slices on MWC's cores, when it's loaded: mwc.c) */
         mlt_started = 1;
     }
     return 0;

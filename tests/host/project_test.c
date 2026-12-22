@@ -16,6 +16,8 @@
 #include "engine.h"
 #include "export.h"
 #include "mwc.h"
+#include "slices.h"
+#include <framework/mlt_slices.h>
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include "project.h"
@@ -61,9 +63,18 @@ static int shown_y = -1, shown_pos = -1, shown_w, shown_h, shown_cs;
 static double shown_dar;
 static uint8_t shown_luma[320 * 180]; /* (the picture's luma, when it's 320x180) */
 static uint8_t shown_cb[160 * 90], shown_cr[160 * 90]; /* (and its chroma) */
+static unsigned shown_hash; /* (FNV-1a of the whole picture, any size) */
 static void show(void *ctx, const re_picture *p)
 {
     (void) ctx;
+    unsigned hsh = 2166136261u;
+    for (int pl = 0; pl < 3; pl++) {
+        int w = pl ? (p->width + 1) / 2 : p->width, h = pl ? (p->height + 1) / 2 : p->height;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                hsh = (hsh ^ p->planes[pl][y * p->strides[pl] + x]) * 16777619u;
+    }
+    shown_hash = hsh;
     if (p->width == 320 && p->height == 180)
         for (int y = 0; y < 180; y++) {
             memcpy(shown_luma + y * 320, p->planes[0] + y * p->strides[0], 320);
@@ -1860,6 +1871,89 @@ static void wipes(const char *a, const char *b, const char *out)
     CHECK(w.kind == 1 && w.softness == 100, "wipe: undone: softness %d", w.softness);
     re_engine_close(e);
     re_project_close(p);
+}
+
+/* ---- MLT's slices on threads of their own (patches/mlt 0026, 0027; mwc.c gives them MWC's cores): the same
+   pictures as on the caller alone, to the bit: a dissolve, a luma wipe (soft), a picture-in-picture over the
+   picture (composite), a big clip scaled for a preview (fast_scale) */
+static void write_cube(const char *file, const char *head, int n, int invert, int red);
+static void slice_pictures(const char *a, const char *b, const char *big, unsigned *hash, int *n)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    *n = 0;
+    write_cube("slices-test.cube", "LUT_3D_SIZE 5", 5, 0, 1);
+    for (int pass = 0; pass < 3; pass++) {
+        re_project *p = re_project_new();
+        re_project_add(p, a, -1);
+        re_project_add(p, b, -1);
+        int d = re_project_dissolve(p, 0, 20, 1);
+        re_item m;
+        re_project_item(p, d, &m);
+        if (pass) { /* (a soft circle wipe, and b over a, small, at the start) */
+            re_wipe w = {5, 40, 0};
+            re_project_set_wipe(p, d, &w);
+            int o = re_project_overlay_add(p, b, 2, 20);
+            if (o >= 0)
+                re_project_overlay_set(p, o, 3, 33, 80);
+        }
+        if (pass == 2) { /* (ReelEdit's own, slices.h: a blur on the first clip, colour and a LUT on the second) */
+            re_project_set_effect(p, 0, 4);
+            re_colour c = {0};
+            re_project_colour(p, 2, &c);
+            c.brightness = 20;
+            c.saturation = 150;
+            re_project_set_colour(p, 2, &c);
+            re_project_set_lut(p, 2, "slices-test.cube", 70);
+        }
+        re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+        int frames[] = {4, 10, m.start + 5, m.start + 10, m.start + 15};
+        for (int i = 0; i < 5 && e; i++) {
+            re_engine_seek(e, frames[i]);
+            re_engine_poll(e);
+            hash[(*n)++] = shown_pos == frames[i] ? shown_hash : 0;
+        }
+        if (e)
+            re_engine_close(e);
+        re_project_close(p);
+    }
+    re_engine *e = re_engine_open(big, 0.25, &io); /* (2560x1440, shown smaller: the preview scaler) */
+    for (int f = 1; f <= 3 && e; f++) {
+        re_engine_seek(e, f);
+        re_engine_poll(e);
+        hash[(*n)++] = shown_pos == f ? shown_hash : 0;
+    }
+    if (e)
+        re_engine_close(e);
+}
+
+static void slices(const char *a, const char *b, const char *big)
+{
+    unsigned one[24], many[24];
+    int n1, n2;
+    mlt_slices_set_workers(0, NULL);
+    int count1 = mlt_slices_count_normal();
+    unsigned shared0 = re_slices_shared();
+    slice_pictures(a, b, big, one, &n1);
+    unsigned shared1 = re_slices_shared();
+    mlt_slices_set_workers(3, NULL);
+    int count4 = mlt_slices_count_normal();
+    slice_pictures(a, b, big, many, &n2);
+    unsigned shared4 = re_slices_shared() - shared1; /* (ReelEdit's own bands shared out: the blur, colour, LUT) */
+    shared1 -= shared0;
+    mlt_slices_set_workers(0, NULL);
+    int count_back = mlt_slices_count_normal(), same = n1 == n2 && n1 == 18, zeros = 0;
+    for (int i = 0; i < n1 && i < n2; i++) {
+        same &= one[i] == many[i];
+        zeros += !one[i];
+    }
+    int changed = n1 == 18 && one[10] != one[0] && one[11] != one[1] && one[14] != one[4]; /* (the effects took) */
+    CHECK(count1 == 1 && count4 == 4 && count_back == 1 && same && !zeros && changed && !shared1 && shared4 > 0,
+          "slices: %d, %d with 3 workers, %d after; %d and %d pictures, the same %d, %d not shown, effects seen %d, "
+          "ours shared %u then %u",
+          count1, count4, count_back, n1, n2, same, zeros, changed, shared1, shared4);
+    for (int i = 0; i < n1 && i < n2; i++)
+        if (one[i] != many[i])
+            printf("  picture %d: %08x on one thread, %08x on four\n", i, one[i], many[i]);
 }
 
 static int chan_peak(re_project *p, int frame, int which)
@@ -4356,6 +4450,13 @@ void __wrap_mlt_avformat_prefer_limit(const char *spec)
 }
 /* (UnixLib's call, as with MWC: who asked, and how many threads the encoder had then) */
 static int mwc_on, mwc_off, mwc_now;
+static int mwc_attrs;
+int pthread_attr_setmwc_np(pthread_attr_t *attr, int on)
+{
+    (void) attr;
+    mwc_attrs += on == 1;
+    return 0;
+}
 int pthread_mwc_default_np(int on)
 {
     if (on)
@@ -4480,6 +4581,13 @@ static void encoder_fails(const char *a, const char *out)
               && strstr(text, "software decoders ran their threads on MWC's cores"),
           "mwc: a child's decoders: %d (%s), %d decoders, asked %d, back %d, hardware %d, said \"%.300s\"", r, err,
           decoded, mwc_on, mwc_off, hw, text);
+    /* MLT's slices (mwc.c's re_mwc_slices): MWC$Cores - 1 workers, made with one attribute asking for another core; ended */
+    mwc_attrs = 0;
+    int made = re_mwc_slices(), again = re_mwc_slices(), slices_then = mlt_slices_count_normal();
+    re_mwc_slices_end();
+    CHECK(made == 2 && again == 2 && mwc_attrs == 1 && slices_then == 3 && mlt_slices_count_normal() == 1,
+          "mwc: MLT's slices: %d workers (again %d), %d on other cores, %d slices, %d after", made, again, mwc_attrs,
+          slices_then, mlt_slices_count_normal());
     /* without MWC$Cores (an older MWC): sysconf, asked with MWC on, as UnixLib counts the workers only then */
     unsetenv("MWC$Cores");
     long host = sysconf(_SC_NPROCESSORS_ONLN);
@@ -5281,6 +5389,7 @@ int main(int argc, char **argv)
     motion(a, argv[13], out);
     freezes(n, argv[12], out);
     wipes(a, b, out);
+    slices(a, b, argv[7]);
     extras(a, b, argv[14], argv[15], out);
     keyframes(a, argv[11], out);
     export(a, argv[9], out, "export-test.mp4");

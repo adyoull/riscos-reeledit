@@ -18,6 +18,7 @@
  * Part of riscos-reeledit. GPL version 2 or later.
  */
 #include "project.h"
+#include "slices.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -25,44 +26,65 @@
 const char *const re_fx_services[RE_FX] = {"reeledit_blur", "reeledit_sharpen", "reeledit_vignette",
                                            "reeledit_mirror", "reeledit_border"};
 
-/* One pass of a box blur of radius r along the rows of a w x h plane,
- * from src to dst (the edge pixel standing in for what's past it) */
-static void box_rows(const uint8_t *src, uint8_t *dst, int w, int h, int r)
+/* The blur's work comes in bands (slices.h: on MWC's cores, when it's
+ * there): rows for the passes along the rows and for the scaling down and
+ * up, columns (each band with its own share of the sums) for the passes
+ * down the columns. No band touches another's pixels, so the picture is the
+ * same to the bit however many there are. */
+struct blur_s
 {
-    unsigned inv = (1u << 16) / (unsigned) (2 * r + 1); /* (a multiply, not a divide, a pixel) */
-    for (int y = 0; y < h; y++) {
-        const uint8_t *s = src + (size_t) y * w;
-        uint8_t *d = dst + (size_t) y * w;
+    const uint8_t *src;
+    uint8_t *dst;
+    int w, h, r;
+    unsigned *sums, inv;
+    /* (scaling) */
+    uint8_t *p, *small;
+    int sw, sh;
+    const int *x0, *wx;
+};
+
+/* One pass of a box blur of radius r along rows first .. first + n - 1 of
+ * a w x h plane, from src to dst (the edge pixel standing in for what's past it) */
+static void box_rows(void *ctx, int first, int n)
+{
+    const struct blur_s *b = ctx;
+    int w = b->w, r = b->r;
+    for (int y = first; y < first + n; y++) {
+        const uint8_t *s = b->src + (size_t) y * w;
+        uint8_t *d = b->dst + (size_t) y * w;
         unsigned sum = s[0] * (unsigned) (r + 1);
         for (int k = 1; k <= r; k++)
             sum += s[k < w ? k : w - 1];
         for (int x = 0; x < w; x++) {
-            d[x] = (uint8_t) ((sum * inv + (1u << 15)) >> 16);
+            d[x] = (uint8_t) ((sum * b->inv + (1u << 15)) >> 16);
             int out = x - r, in = x + r + 1;
             sum += s[in < w ? in : w - 1] - s[out > 0 ? out : 0];
         }
     }
 }
 
-/* The same down the columns, a row at a time (the plane read in order:
- * each column's sum kept in sums[w]) */
-static void box_cols(const uint8_t *src, uint8_t *dst, int w, int h, int r, unsigned *sums)
+/* The same down columns x0 .. x0 + n - 1, a row at a time (the plane read
+ * in order: each column's sum kept in sums[x]) */
+static void box_cols(void *ctx, int x0, int n)
 {
-    unsigned inv = (1u << 16) / (unsigned) (2 * r + 1);
-    for (int x = 0; x < w; x++)
+    const struct blur_s *b = ctx;
+    int w = b->w, h = b->h, r = b->r, x1 = x0 + n;
+    unsigned *sums = b->sums;
+    const uint8_t *src = b->src;
+    for (int x = x0; x < x1; x++)
         sums[x] = src[x] * (unsigned) (r + 1);
     for (int k = 1; k <= r; k++) {
         const uint8_t *row = src + (size_t) (k < h ? k : h - 1) * w;
-        for (int x = 0; x < w; x++)
+        for (int x = x0; x < x1; x++)
             sums[x] += row[x];
     }
     for (int y = 0; y < h; y++) {
-        uint8_t *d = dst + (size_t) y * w;
-        for (int x = 0; x < w; x++)
-            d[x] = (uint8_t) ((sums[x] * inv + (1u << 15)) >> 16);
+        uint8_t *d = b->dst + (size_t) y * w;
+        for (int x = x0; x < x1; x++)
+            d[x] = (uint8_t) ((sums[x] * b->inv + (1u << 15)) >> 16);
         int out = y - r, in = y + r + 1;
         const uint8_t *ri = src + (size_t) (in < h ? in : h - 1) * w, *ro = src + (size_t) (out > 0 ? out : 0) * w;
-        for (int x = 0; x < w; x++)
+        for (int x = x0; x < x1; x++)
             sums[x] += ri[x] - ro[x];
     }
 }
@@ -72,9 +94,47 @@ static void blur_plane(uint8_t *p, uint8_t *tmp, unsigned *sums, int w, int h, i
 {
     if (r < 1 || w < 1 || h < 1)
         return;
+    struct blur_s b = {.w = w, .h = h, .r = r, .sums = sums, .inv = (1u << 16) / (unsigned) (2 * r + 1)};
     for (int k = 0; k < passes; k++) {
-        box_rows(p, tmp, w, h, r);
-        box_cols(tmp, p, w, h, r, sums);
+        b.src = p, b.dst = tmp;
+        re_slices(h, box_rows, &b);
+        b.src = tmp, b.dst = p;
+        re_slices(w, box_cols, &b);
+    }
+}
+
+/* (rows y0 .. y0 + n - 1 of the small plane: each the average of 2x2 of the picture's) */
+static void halve(void *ctx, int y0, int n)
+{
+    const struct blur_s *b = ctx;
+    int w = b->w, h = b->h, sw = b->sw;
+    for (int y = y0; y < y0 + n; y++) {
+        const uint8_t *a = b->p + (size_t) (2 * y) * w, *c = b->p + (size_t) (2 * y + 1 < h ? 2 * y + 1 : 2 * y) * w;
+        uint8_t *d = b->small + (size_t) y * sw;
+        for (int x = 0; x < sw; x++) {
+            int x1 = 2 * x + 1 < w ? 2 * x + 1 : 2 * x;
+            d[x] = (uint8_t) ((a[2 * x] + a[x1] + c[2 * x] + c[x1] + 2) >> 2);
+        }
+    }
+}
+
+/* (rows y0 .. y0 + n - 1 of the picture, back up: each pixel between the two small ones about it, in 1/256s) */
+static void double_up(void *ctx, int y0, int n)
+{
+    const struct blur_s *b = ctx;
+    int w = b->w, sw = b->sw, sh = b->sh;
+    const int *x0 = b->x0, *wx = b->wx;
+    for (int y = y0; y < y0 + n; y++) {
+        int f = y * 128 - 64;
+        f = f < 0 ? 0 : f;
+        int yy = f >> 8 < sh - 1 ? f >> 8 : sh - 1, wy = yy < sh - 1 ? f & 255 : 0;
+        const uint8_t *a = b->small + (size_t) yy * sw, *c = b->small + (size_t) (yy < sh - 1 ? yy + 1 : yy) * sw;
+        uint8_t *d = b->p + (size_t) y * w;
+        for (int x = 0; x < w; x++) {
+            int i = x0[x], j = i < sw - 1 ? i + 1 : i;
+            int top = a[i] * (256 - wx[x]) + a[j] * wx[x], bottom = c[i] * (256 - wx[x]) + c[j] * wx[x];
+            d[x] = (uint8_t) ((top * (256 - wy) + bottom * wy + (1 << 15)) >> 16);
+        }
     }
 }
 
@@ -91,34 +151,16 @@ static void blur_half(uint8_t *p, int w, int h, int r, int passes)
         free(small), free(sums), free(x0);
         return;
     }
-    for (int y = 0; y < sh; y++) {
-        const uint8_t *a = p + (size_t) (2 * y) * w, *b = p + (size_t) (2 * y + 1 < h ? 2 * y + 1 : 2 * y) * w;
-        uint8_t *d = small + (size_t) y * sw;
-        for (int x = 0; x < sw; x++) {
-            int x1 = 2 * x + 1 < w ? 2 * x + 1 : 2 * x;
-            d[x] = (uint8_t) ((a[2 * x] + a[x1] + b[2 * x] + b[x1] + 2) >> 2);
-        }
-    }
+    struct blur_s b = {.w = w, .h = h, .p = p, .small = small, .sw = sw, .sh = sh, .x0 = x0, .wx = wx};
+    re_slices(sh, halve, &b);
     blur_plane(small, small + (size_t) sw * sh, sums, sw, sh, r, passes);
-    /* back up: each pixel between the two small ones about it (in 1/256s) */
     for (int x = 0; x < w; x++) {
         int f = x * 128 - 64; /* (its middle, in small pixels x 256) */
         f = f < 0 ? 0 : f;
         x0[x] = f >> 8 < sw - 1 ? f >> 8 : sw - 1;
         wx[x] = x0[x] < sw - 1 ? f & 255 : 0;
     }
-    for (int y = 0; y < h; y++) {
-        int f = y * 128 - 64;
-        f = f < 0 ? 0 : f;
-        int y0 = f >> 8 < sh - 1 ? f >> 8 : sh - 1, wy = y0 < sh - 1 ? f & 255 : 0;
-        const uint8_t *a = small + (size_t) y0 * sw, *b = small + (size_t) (y0 < sh - 1 ? y0 + 1 : y0) * sw;
-        uint8_t *d = p + (size_t) y * w;
-        for (int x = 0; x < w; x++) {
-            int i = x0[x], j = i < sw - 1 ? i + 1 : i;
-            int top = a[i] * (256 - wx[x]) + a[j] * wx[x], bottom = b[i] * (256 - wx[x]) + b[j] * wx[x];
-            d[x] = (uint8_t) ((top * (256 - wy) + bottom * wy + (1 << 15)) >> 16);
-        }
-    }
+    re_slices(h, double_up, &b);
     free(small), free(sums), free(x0);
 }
 

@@ -34,8 +34,20 @@ int re_mwc_encoder_threads(const char **name);
 void re_mwc_forget(void);
 void re_mwc_note(const char *name, int threads);
 
-/* UnixLib's call that sends the threads made next to MWC's cores (1) or
-   not (0): NULL when this UnixLib has none (weak) */
+/* MLT's slices (patches/mlt 0026, 0027: the composite, dissolve, luma wipe,
+   preview scaler and more, a band of rows each) on MWC's cores: worker
+   threads made there, re_mwc_cores() - 1 of them, this thread taking jobs
+   too. Called by re_mlt_start; nothing without MWC, so slices run on this
+   thread as before. The threads it made (0 if none) */
+int re_mwc_slices(void);
+/* Their threads ended (joined); at exit too */
+void re_mwc_slices_end(void);
+
+/* UnixLib's calls that send the threads made next (or made with this
+   attribute) to MWC's cores (1) or not (0): NULL when this UnixLib has
+   none (weak) */
 extern int pthread_mwc_default_np(int on) __attribute__((weak));
+#include <pthread.h>
+extern int pthread_attr_setmwc_np(pthread_attr_t *attr, int on) __attribute__((weak));
 
 #endif
