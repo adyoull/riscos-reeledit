@@ -7,7 +7,7 @@ Raspberry Pi's video hardware through
 [riscos-reelhwaccel](https://github.com/adyoull/riscos-reelhwaccel) and
 FFmpeg from [riscos-ffmpeg](https://github.com/adyoull/riscos-ffmpeg).
 
-**ReelEdit 0.3 Beta 3** is ready for testing on RISC OS 5 (Raspberry Pi 2,
+**ReelEdit 0.3 Beta 4** is ready for testing on RISC OS 5 (Raspberry Pi 2,
 3 and 4). Download it from
 [Releases](https://github.com/adyoull/riscos-reeledit/releases). It comes
 with an illustrated User Guide (in the zip, and in [docs/guide](docs/guide)
@@ -15,10 +15,10 @@ here): press F1 in the editor, or choose User guide from the icon bar menu.
 
 ![The editor: a circle wipe and a picture in picture](docs/screenshots/beta2/editor-wipe-pip.png)
 
-## In testing since Beta 3
+## New in Beta 4
 
-These are in the test versions after Beta 3 (0.3-test57 to test91), and
-in the User Guide:
+Beta 4 brings everything from the test versions after Beta 3 (0.3-test54
+to test91). All of it is in the User Guide.
 
 - **H.264 decoded through ReelHWAccel's hwvideo** (`h264_reelhw`), which
   uses the machine's own decoder: the VideoCore on a Pi, the VPU on an
@@ -70,6 +70,9 @@ in the User Guide:
   as strongly as you like.
 - **Fixed:** in a desktop of 256 colours or fewer, the Viewer and the
   Timeline's thumbnails were black.
+- **Fixed:** a far jump in a large MKV with no index, on a share that
+  can't be read to its end (past 2 GB, say), started reading from the
+  beginning.
 
 ![Crop and turn, with a LUT](docs/guide/images/crop-turn.png)
 
