@@ -21,8 +21,10 @@ int __wrap_avcodec_open2(AVCodecContext *c, const AVCodec *codec, AVDictionary *
     int r = __real_avcodec_open2(c, codec, options);
     if (n > 0) {
         pthread_mwc_default_np(0); /* (the threads made after: on this core again) */
-        if (r >= 0)
-            re_mwc_note(c->codec ? c->codec->name : "?", c->thread_count);
+        if (r >= 0 && av_codec_is_encoder(c->codec))
+            re_mwc_note(c->codec->name, c->thread_count);
+        else if (r >= 0)
+            re_mwc_note_decoder();
     }
     return r;
 }

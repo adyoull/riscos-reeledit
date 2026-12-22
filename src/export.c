@@ -353,6 +353,7 @@ int re_export(const char *project, const char *out, const re_export_settings *s,
               int errsize)
 {
     snprintf(err, errsize, "%s", "");
+    re_mwc_forget_decoders();
     re_project *p = re_project_open(project, 1);
     if (unreadable(project, p, err, errsize)) {
         re_project_close(p);
@@ -366,6 +367,7 @@ int re_export_proxy(const char *file, const char *out, int hardware, void (*prog
 {
     re_export_settings s = {RE_PROXY_HEIGHT, RE_EXPORT_SMALL, hardware, NULL, 0, 0, 0, 5, 1};
     snprintf(err, errsize, "%s", "");
+    re_mwc_forget_decoders();
     re_project *p = re_project_open(file, 0); /* (the clip as a project of it: its own size and rate) */
     if (unreadable(file, p, err, errsize)) {
         re_project_close(p);
@@ -436,6 +438,8 @@ static int export_open(re_project *p, const char *file, int as_project, const ch
         int threads = re_mwc_encoder_threads(&threaded);
         if (threads > 0)
             printf("the encoder %s ran %d threads on MWC's cores\n", threaded, threads);
+        if (re_mwc_decoders() > 0)
+            printf("%d software decoders ran their threads on MWC's cores\n", re_mwc_decoders());
         if (failed && !stalled && strstr(W.why, "No packet from the VideoCore")) {
             /* (not tried again: the next encoder stops too, until the Pi is restarted; nor the VideoCore's
                decoders, which go quiet with it: the next try decodes on the ARM, from the project opened again) */
@@ -531,6 +535,7 @@ void re_export_args_free(char **args, int n)
 
 int re_export_main(int argc, char **argv)
 {
+    re_mwc_children(1); /* (a child: its software decoders may use MWC's cores too) */
     if (argc == 3 && argv[2][0] == '@') { /* (the arguments in a file: names with spaces) */
         char **a;
         int n = re_export_args(argv[2] + 1, &a);

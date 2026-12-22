@@ -14,10 +14,19 @@ struct AVCodec;
    one core. The cores are MWC$Cores (this one included) */
 int re_mwc_cores(void);
 
-/* The threads to give this codec, opened as an encoder: re_mwc_cores()
-   for a software video encoder, 0 for anything else (decoders, sound, and
-   the VideoCore's encoder, which must stay on this core) */
+/* The threads to give this codec: re_mwc_cores() for a software video
+   encoder, and in the children (re_mwc_children) a software video decoder
+   that can use threads; 0 for anything else (sound, the editor's decoders,
+   and the hardware's codecs, which must stay on this core) */
 int re_mwc_threads_for(const struct AVCodec *codec);
+/* A hardware codec (the VideoCore's, hwvideo's, the HEVC block's) */
+int re_mwc_hardware(const struct AVCodec *codec);
+/* Set by the children (exports, render previews, proxies) at their start */
+void re_mwc_children(int on);
+/* Software decoders opened with threads on MWC's cores since re_mwc_forget */
+int re_mwc_decoders(void);
+void re_mwc_forget_decoders(void);
+void re_mwc_note_decoder(void);
 
 /* The last encoder opened with threads on MWC's cores: its thread count
    (0 if none since re_mwc_forget), and its name */

@@ -30,7 +30,8 @@ plays through SharedSoundBuffer, and the pictures keep time with it.
 
 With MultiWorkerCores (MWC) loaded, exports, render previews and proxies
 made by libx264 (when the VideoCore's encoder isn't used) encode on all
-of a Pi 4's cores. ReelEdit doesn't need MWC: without it, or after
+of a Pi 4's cores, and any video they decode on the ARM is decoded there
+too. ReelEdit doesn't need MWC: without it, or after
 *Set ReelEdit$MWC 0, everything runs on one core as before.
 
 The editor

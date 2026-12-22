@@ -1,4 +1,4 @@
-/* mwc.c - FFmpeg's software video encoders on MWC's cores (mwc.h).
+/* mwc.c - FFmpeg's software video encoders and decoders on MWC's cores (mwc.h).
  *
  * ReelEdit's own work stays on the core it starts on (core 0): MLT is built
  * without threads, and the VideoCore's decoders and encoder must be called
@@ -7,6 +7,11 @@
  * mwcwrap.c opens each software video encoder with its threads sent to the
  * other cores (UnixLib's pthread_mwc_default_np, only around the open, when
  * the encoder makes its threads) and as many threads as there are cores.
+ * In the children (exports, render previews, proxies: re_mwc_children) a
+ * software video decoder gets the same, as frame threads: it decodes what
+ * the hardware refuses (other codecs, a second video at once), and
+ * everything after the VideoCore's encoder has stopped. The editor's own
+ * decoders (thumbnails) stay as they were.
  *
  * Without MWC, or with ReelEdit$MWC set to 0, nothing changes: one thread,
  * on this core, as before (MWC's rule: a program must still work on one
@@ -42,12 +47,26 @@ int re_mwc_cores(void)
     return n > MOST ? MOST : (int) n;
 }
 
+static int children;
+
+void re_mwc_children(int on)
+{
+    children = on;
+}
+
+int re_mwc_hardware(const AVCodec *codec)
+{
+    return (codec->capabilities & AV_CODEC_CAP_HARDWARE) || strstr(codec->name, "vchiq")
+           || strstr(codec->name, "reelhw") || strstr(codec->name, "hwdec");
+}
+
 int re_mwc_threads_for(const AVCodec *codec)
 {
-    if (!codec || !av_codec_is_encoder(codec) || codec->type != AVMEDIA_TYPE_VIDEO)
+    if (!codec || codec->type != AVMEDIA_TYPE_VIDEO || re_mwc_hardware(codec))
+        return 0; /* (the hardware's codecs: on this core, every call enters SVC) */
+    if (!av_codec_is_encoder(codec)
+        && (!children || !(codec->capabilities & (AV_CODEC_CAP_FRAME_THREADS | AV_CODEC_CAP_SLICE_THREADS))))
         return 0;
-    if ((codec->capabilities & AV_CODEC_CAP_HARDWARE) || strstr(codec->name, "vchiq"))
-        return 0; /* (the VideoCore's: on this core) */
     return re_mwc_cores();
 }
 
@@ -63,10 +82,27 @@ int re_mwc_encoder_threads(const char **name)
     return last.threads;
 }
 
+static int decoders;
+
+int re_mwc_decoders(void)
+{
+    return decoders;
+}
+
 void re_mwc_forget(void)
 {
     last.threads = 0;
     last.name[0] = 0;
+}
+
+void re_mwc_forget_decoders(void)
+{
+    decoders = 0;
+}
+
+void re_mwc_note_decoder(void)
+{
+    decoders++;
 }
 
 void re_mwc_note(const char *name, int threads)

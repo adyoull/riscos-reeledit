@@ -2,10 +2,8 @@
 # sha256, URL. Each is checked before it's used.
 mlt-7.42.0.tar.gz 8800e343f43aaa885bd5d9d23553030fa220aa3e2f0c94d9fd6a936d41638cdd https://github.com/mltframework/mlt/releases/download/v7.42.0/mlt-7.42.0.tar.gz
 libxml2_2.14.5+dfsg.orig.tar.xz 3965d68e430ce35260177f31664313a80d31877082bb4e25168e292ac3e8420e http://archive.ubuntu.com/ubuntu/pool/main/libx/libxml2/libxml2_2.14.5+dfsg.orig.tar.xz
-# riscos-ffmpeg's test build 5.1.10-riscos25-mwc23 (riscos-reelhwaccel devkit
-# 0.2.46; MWC-aware): not released by riscos-ffmpeg, so it goes with
-# ReelEdit's next release, as the net4 devkit did with Beta 2
-riscos-ffmpeg-devkit-5.1.10-riscos25-mwc23.tgz 757ba3b4152bba11603453fed4f468ac65f54aab26aa3aef0c99be86ab014fb2 https://github.com/adyoull/riscos-reeledit/releases/download/v0.3-beta4/riscos-ffmpeg-devkit-5.1.10-riscos25-mwc23.tgz
-riscos-mesa-devkit-20.3.5-31.tgz 14f89cac0c4bb5c3e4d650f27e9146a2b842ca719876233b928e79c4c6074440 https://github.com/adyoull/riscos-mesa/releases/download/v20.3.5-31/riscos-mesa-devkit-20.3.5-31.tgz
+# riscos-ffmpeg's 5.1.10-riscos26 release (riscos-reelhwaccel devkit 0.2.57)
+riscos-ffmpeg-devkit-5.1.10-riscos26.tgz 167431b1aeae46b9f46d95a066100ef8e30646fa3b706d68da2dc94f9e3c92cf https://github.com/adyoull/riscos-ffmpeg/releases/download/v5.1.10-riscos26/riscos-ffmpeg-devkit-5.1.10-riscos26.tgz
+riscos-mesa-devkit-20.3.5-33.tgz 94ce9ad5e48e34542d5a01793c7d93fe76299dbaa5fb25a2726c6482f244fa69 https://github.com/adyoull/riscos-mesa/releases/download/v20.3.5-33/riscos-mesa-devkit-20.3.5-33.tgz
 # For the Linux tests only: FFmpeg 5.1.10, the version riscos-ffmpeg uses
 ffmpeg-5.1.10.tar.xz 208592f16306932ffced4ab8baff3fb9eb05430cf9f897e05308f4b2d35c4c24 https://github.com/adyoull/riscos-ffmpeg/releases/download/sources/ffmpeg-5.1.10.tar.xz

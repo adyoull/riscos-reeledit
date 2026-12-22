@@ -4452,6 +4452,7 @@ static void encoder_fails(const char *a, const char *out)
     long cores = 3; /* (MWC$Cores; sysconf without it, below) */
     setenv("MWC$Level", "15", 1);
     setenv("MWC$Cores", "3", 1);
+    re_mwc_children(0); /* (the editor's: encoders only; re_export_main, run above, set it) */
     mwc_on = mwc_off = mwc_now = 0;
     r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
     const char *named;
@@ -4462,6 +4463,23 @@ static void encoder_fails(const char *a, const char *out)
                         && !strcmp(named, "mpeg4") && strstr(text, want)),
           "mwc: %d (%s), asked %d, back %d, %d threads for \"%s\", said \"%.300s\"", r, err, mwc_on, mwc_off, threads,
           named, text);
+    /* in a child (an export, render or proxy): the software decoders too, with frame threads; never the
+       hardware's (by name, as hevc_hwdec, h264_reelhw and h264_vchiq aren't on Linux) */
+    re_mwc_children(1);
+    mwc_on = mwc_off = mwc_now = 0;
+    r = export_said("enc-fail.mlt", out, &es, err, sizeof(err), text, sizeof(text));
+    int decoded = re_mwc_decoders();
+    AVCodec fake = {.name = "h264_reelhw", .type = AVMEDIA_TYPE_VIDEO, .capabilities = AV_CODEC_CAP_FRAME_THREADS};
+    int hw = re_mwc_threads_for(&fake);
+    fake.name = "hevc_hwdec";
+    hw += re_mwc_threads_for(&fake);
+    fake.name = "h264_vchiq";
+    hw += re_mwc_threads_for(&fake);
+    re_mwc_children(0);
+    CHECK(r == 0 && decoded > 0 && mwc_on == decoded + 1 && mwc_off == mwc_on && !mwc_now && !hw
+              && strstr(text, "software decoders ran their threads on MWC's cores"),
+          "mwc: a child's decoders: %d (%s), %d decoders, asked %d, back %d, hardware %d, said \"%.300s\"", r, err,
+          decoded, mwc_on, mwc_off, hw, text);
     /* without MWC$Cores (an older MWC): sysconf, asked with MWC on, as UnixLib counts the workers only then */
     unsetenv("MWC$Cores");
     long host = sysconf(_SC_NPROCESSORS_ONLN);

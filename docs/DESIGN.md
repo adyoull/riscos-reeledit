@@ -261,9 +261,33 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
   one core). `MWC$Level` unset, `ReelEdit$MWC` set to 0, a UnixLib without
   `pthread_mwc_default_np` (weak), or one core: the encoder opens as before,
   with one thread on core 0. !Run doesn't ask for MWC.
+- **Software decoders in the children.** An export, render preview or proxy
+  (`re_export_main` sets `re_mwc_children(1)`) gives a software video
+  decoder that can use threads (frame or slice threads) the same cores: it
+  decodes what the hardware refuses (other codecs, a second video at once)
+  and everything after the VideoCore's encoder has stopped. The editor's
+  own decoders (thumbnails, waveforms, playback) are left as they were. The
+  child says "N software decoders ran their threads on MWC's cores".
+- **The hardware's codecs are known by name too** (`re_mwc_hardware`):
+  `h264_vchiq`, `h264_reelhw`, `hevc_hwdec` and `h264_encvchiq` don't all
+  set `AV_CODEC_CAP_HARDWARE`.
+- **The cores** come from `MWC$Cores` (this core included). UnixLib's
+  `sysconf` counts MWC's workers only once the program has asked for MWC,
+  so it says 1 before the open: test87 ran libx264 with one thread because
+  of it. Without `MWC$Cores` (an older MWC) `sysconf` is asked with MWC
+  asked for.
+- **Not done:** thread names and priorities (`pthread_setname_np`,
+  `pthread_setschedparam`) for these threads. libx264 and FFmpeg make them
+  inside `avcodec_open2`, and ReelEdit never gets their handles.
 - **Tested** (project_test): the calls made around the encoder's open only,
-  the thread count, the line said, and nothing with `ReelEdit$MWC 0` or
-  without `MWC$Level`.
+  the thread count, the line said, the children's decoders (and never the
+  hardware's), and nothing with `ReelEdit$MWC 0` or without `MWC$Level`.
+- **Measured** (Pi 4, MWC 1.18, test89): the 60 s 360p test clip exported
+  with libx264 in 38.6 and 37.6 s with MWC (4 encoder threads), against
+  59.6 and 59.5 s with `ReelEdit$MWC 0` and 58.3 s for test85; decoded on
+  the ARM, 38.3 s against 61.8 s. MLT opens software decoders to probe
+  even when the hardware decodes, so the child's count of decoders is
+  never 0.
 
 ## The parts
 
