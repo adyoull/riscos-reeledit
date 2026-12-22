@@ -292,6 +292,11 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
   - **Single core:** without MWC (or with `ReelEdit$MWC 0`) nothing is made
     and every slice runs on ReelEdit's thread as one band, exactly as
     before: the same code path, the same pictures.
+  - **Measured** (Pi 4, MWC 1.18): a 59 s project of the test clip with a
+    blur, colour, a soft circle wipe and 20 s of picture-in-picture exported
+    with libx264 in 20.4 and 20.1 s, against 21.9 and 22.0 s for test89
+    (encoder threads only) and 41.2 s with `ReelEdit$MWC 0`. The two MP4s
+    (test89, test90) are the same to the byte.
   - **Tested** (project_test `slices()`): 18 pictures (a dissolve, a soft
     circle wipe, picture-in-picture, the blur, colour and a LUT, a 1440p
     clip scaled for a preview) are the same to the bit with 3 workers as
