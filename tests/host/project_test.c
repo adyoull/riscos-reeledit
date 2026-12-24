@@ -4590,6 +4590,20 @@ int pthread_attr_setmwc_np(pthread_attr_t *attr, int on)
     mwc_attrs += on == 1;
     return 0;
 }
+/* (MWC level 16's priorities, as UnixLib gives them: -16 .. 15 once a worker's made; 0 .. 0 here at first, as
+   without MWC; the other policies as glibc's) */
+static int prio_max, prio_set, prio_value;
+int sched_get_priority_max(int policy)
+{
+    return policy == SCHED_OTHER ? prio_max : 99;
+}
+int pthread_setschedparam(pthread_t t, int policy, const struct sched_param *sp)
+{
+    (void) t;
+    prio_set++;
+    prio_value = policy == SCHED_OTHER ? sp->sched_priority : -99;
+    return prio_max >= sp->sched_priority ? 0 : 22;
+}
 int pthread_mwc_default_np(int on)
 {
     if (on)
@@ -4718,9 +4732,31 @@ static void encoder_fails(const char *a, const char *out)
     mwc_attrs = 0;
     int made = re_mwc_slices(), again = re_mwc_slices(), slices_then = mlt_slices_count_normal();
     re_mwc_slices_end();
+    int prio = -1, was_named = re_mwc_slices_named(&prio), set_then = prio_set;
     CHECK(made == 2 && again == 2 && mwc_attrs == 1 && slices_then == 3 && mlt_slices_count_normal() == 1,
           "mwc: MLT's slices: %d workers (again %d), %d on other cores, %d slices, %d after", made, again, mwc_attrs,
           slices_then, mlt_slices_count_normal());
+    /* named for !Cores (glibc names threads too); no priority asked with a range of 0 .. 0 (no MWC level 16) */
+    CHECK(was_named == 2 && prio == 0 && set_then == 0, "mwc: the slices named %d, raised %d, asked %d", was_named, prio,
+          set_then);
+    /* with level 16's range: each worker raised to RE_MWC_SLICE_PRIORITY; not with ReelEdit$MWCPriority 0 */
+    prio_max = 15;
+    made = re_mwc_slices();
+    was_named = re_mwc_slices_named(&prio);
+    re_mwc_slices_end();
+    int raised_to = prio_value, asked = prio_set;
+    setenv("ReelEdit$MWCPriority", "0", 1);
+    prio_set = 0;
+    re_mwc_slices();
+    int off_named = re_mwc_slices_named(&set_then), off_asked = prio_set;
+    re_mwc_slices_end();
+    unsetenv("ReelEdit$MWCPriority");
+    prio_max = 0;
+    CHECK(made == 2 && was_named == 2 && prio == 2 && asked == 2 && raised_to == RE_MWC_SLICE_PRIORITY && off_named == 2
+              && set_then == 0 && off_asked == 0,
+          "mwc: the slices' priority: %d made, %d named, %d raised (asked %d) to %d; with ReelEdit$MWCPriority 0: %d "
+          "named, %d raised, %d asked",
+          made, was_named, prio, asked, raised_to, off_named, set_then, off_asked);
     /* without MWC$Cores (an older MWC): sysconf, asked with MWC on, as UnixLib counts the workers only then */
     unsetenv("MWC$Cores");
     long host = sysconf(_SC_NPROCESSORS_ONLN);

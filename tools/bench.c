@@ -149,7 +149,10 @@ int main(int argc, char **argv)
     re_looks_register();
     re_fx_register();
     re_lut_register();
-    printf("bench: MLT's slices on %d of MWC's cores\n", re_mwc_slices()); /* (0 without MWC, or ReelEdit$MWC 0) */
+    int raised = 0, slices = re_mwc_slices(); /* (0 without MWC, or ReelEdit$MWC 0) */
+    int named = re_mwc_slices_named(&raised);
+    printf("bench: MLT's slices on %d of MWC's cores (%d named, %d raised to %d)\n", slices, named, raised,
+           RE_MWC_SLICE_PRIORITY);
     /* (as ReelEdit: NEON where there is, quick scaling; BENCH_C or
        BENCH_ACCURATE set to any value leaves either out, to compare) */
     int fast = !getenv("BENCH_ACCURATE"), sound = getenv("BENCH_SOUND") != NULL;

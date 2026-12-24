@@ -23,6 +23,7 @@
 
 #include <framework/mlt_slices.h>
 #include <libavcodec/avcodec.h>
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -122,6 +123,39 @@ static void on_a_worker(void *attr)
     pthread_attr_setmwc_np((pthread_attr_t *) attr, 1);
 }
 
+static int named, raised;
+
+/* Each worker, just made (patches/mlt 0028): named for !Cores (UnixLib 5.0.3.17 on: 15 characters at most),
+   and with MWC's priorities (level 16 on, and only once a worker is made: so here) a step above normal, +4:
+   the frame's thread waits for its slices, so they go before the encoder's threads, which run ahead on their
+   own. Without them (no MWC, an older one, one core) the range is 0 .. 0 and nothing's asked; a refusal leaves
+   the thread as it was. ReelEdit$MWCPriority 0: no priority. */
+static void made(void *thread)
+{
+    pthread_t t = *(pthread_t *) thread;
+    if (pthread_setname_np && !pthread_setname_np(t, "MLT slices"))
+        named++;
+    const char *own = getenv("ReelEdit$MWCPriority");
+    if ((own && !strcmp(own, "0")) || sched_get_priority_max(SCHED_OTHER) < RE_MWC_SLICE_PRIORITY)
+        return;
+    struct sched_param sp = {0};
+    sp.sched_priority = RE_MWC_SLICE_PRIORITY;
+    if (!pthread_setschedparam(t, SCHED_OTHER, &sp))
+        raised++;
+}
+
+int re_mwc_slices_made(void)
+{
+    return slice_threads;
+}
+
+int re_mwc_slices_named(int *prioritised)
+{
+    if (prioritised)
+        *prioritised = raised;
+    return named;
+}
+
 void re_mwc_slices_end(void)
 {
     if (slice_threads) {
@@ -138,6 +172,8 @@ int re_mwc_slices(void)
     int n = re_mwc_cores();
     if (n < 2 || !pthread_attr_setmwc_np)
         return 0;
+    named = raised = 0;
+    mlt_slices_set_worker_made(made);
     mlt_slices_set_workers(n - 1, on_a_worker);
     slice_threads = mlt_slices_count_normal() - 1; /* (made: the caller is the other) */
     if (!at_exit)

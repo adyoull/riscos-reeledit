@@ -285,7 +285,12 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
   composite (picture-in-picture, titles, logos), dissolve, luma wipe, the
   preview scaler, brightness and the producer's colour conversion.
   ReelEdit's own blur, colour and LUT filters cut their work into the same
-  bands (`slices.c`: rows, or columns for the blur's vertical passes).
+  bands (`slices.c`: rows, or columns for the blur's vertical passes), and
+  from 0.3-test92 sharpen, vignette and mirror (`fx.c`), Sketch
+  (`looks.c`'s charcoal), the yuv420p green-screen key (`chroma.c`), the
+  moving transitions (`moves.c`: each luma row with the chroma rows of the
+  even ones) and `re_scale_plane` (`scale.c`: motion, reframing, stills;
+  each band with a mixed row of its own).
   ReelEdit's thread takes a band too and waits on a condition variable for
   the rest. Only arithmetic on the band's own rows runs there: no SWIs, no
   Wimp, no decoders. The threads are joined at exit (`re_mwc_slices_end`).
@@ -302,9 +307,23 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
     clip scaled for a preview) are the same to the bit with 3 workers as
     with none, ReelEdit's bands were shared out, and `re_mwc_slices` makes
     2 workers for `MWC$Cores` 3 and ends them.
-- **Not done:** thread names and priorities (`pthread_setname_np`,
-  `pthread_setschedparam`) for these threads. libx264 and FFmpeg make them
-  inside `avcodec_open2`, and ReelEdit never gets their handles.
+- **Names and priority** (patch 0028, `mwc.c`'s `made`): each slice worker
+  is named "MLT slices" (shown in !Cores; UnixLib 5.0.3.17 on, 15
+  characters at most) and, when `sched_get_priority_max(SCHED_OTHER)` says
+  MWC's priorities are there (MWC 1.17, level 16, once the program has a
+  worker), set to +4 (`RE_MWC_SLICE_PRIORITY`): the frame's thread waits
+  for its slices, while the encoder's threads run ahead on their own.
+  `ReelEdit$MWCPriority 0` leaves them at 0. Without MWC, or with an older
+  one, the range is 0 .. 0 and nothing is asked. The export's log says
+  which ("MLT's slices ran on 3 of MWC's cores, a step above normal").
+  libx264's and FFmpeg's own threads are made inside `avcodec_open2`, and
+  ReelEdit never gets their handles, so they keep no name and priority 0.
+- **Tested** (project_test `bands()`): sharpen, vignette, mirror, border,
+  the blur and two scalings of a noise picture are the same as Beta 4's
+  code made them (fixed hashes), alone and with 3 workers; the six moves,
+  Sketch and the key (on two testsrc clips) are the same in bands as alone,
+  each shared out once. The `mwc` tests check the names, the priority with
+  a level-16 range, and none with 0 .. 0 or `ReelEdit$MWCPriority 0`.
 - **Tested** (project_test): the calls made around the encoder's open only,
   the thread count, the line said, the children's decoders (and never the
   hardware's), and nothing with `ReelEdit$MWC 0` or without `MWC$Level`.

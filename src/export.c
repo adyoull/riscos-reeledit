@@ -440,6 +440,11 @@ static int export_open(re_project *p, const char *file, int as_project, const ch
             printf("the encoder %s ran %d threads on MWC's cores\n", threaded, threads);
         if (re_mwc_decoders() > 0)
             printf("%d software decoders ran their threads on MWC's cores\n", re_mwc_decoders());
+        int raised = 0, slices = re_mwc_slices_made();
+        re_mwc_slices_named(&raised);
+        if (slices > 0)
+            printf("MLT's slices ran on %d of MWC's cores, %s\n", slices,
+                   raised ? "a step above normal" : "at normal priority");
         if (failed && !stalled && strstr(W.why, "No packet from the VideoCore")) {
             /* (not tried again: the next encoder stops too, until the Pi is restarted; nor the VideoCore's
                decoders, which go quiet with it: the next try decodes on the ARM, from the project opened again) */

@@ -1,0 +1,91 @@
+From e0f39ded287e4e88de099c0e9c53539c9ce94dda Mon Sep 17 00:00:00 2001
+From: Andrew Youll <andrewyoull86@gmail.com>
+Date: Thu, 24 Dec 2026 13:20:46 +0000
+Subject: [PATCH 28/28] framework: mlt_slices_set_worker_made, a call for each slice worker
+ made
+
+A program giving MLT worker threads (mlt_slices_set_workers) can have a
+function called with each one's pthread_t just after it is made, to name
+it or set its priority.
+---
+ src/framework/mlt.vers     |  1 +
+ src/framework/mlt_slices.c | 23 ++++++++++++++++++++++-
+ src/framework/mlt_slices.h |  1 +
+ 3 files changed, 24 insertions(+), 1 deletion(-)
+
+diff --git a/src/framework/mlt.vers b/src/framework/mlt.vers
+index 04464f8..63eb93c 100644
+--- a/src/framework/mlt.vers
++++ b/src/framework/mlt.vers
+@@ -468,6 +468,7 @@ MLT_6.6.0 {
+     mlt_image_format_id;
+     mlt_slices_count_normal;
+     mlt_slices_set_workers;
++    mlt_slices_set_worker_made;
+     mlt_slices_count_rr;
+     mlt_slices_count_fifo;
+     mlt_slices_run_normal;
+diff --git a/src/framework/mlt_slices.c b/src/framework/mlt_slices.c
+index 666e7f6..db9b451 100644
+--- a/src/framework/mlt_slices.c
++++ b/src/framework/mlt_slices.c
+@@ -76,6 +76,7 @@ struct mlt_slices_s
+ /* mlt_slices_set_workers: worker threads for slices while MLT's other threads are off (0: none) */
+ static int g_workers;
+ static void (*g_worker_attr)(void *attr);
++static void (*g_worker_made)(void *thread);
+ 
+ /** Whether MLT should do all its work on the calling thread.
+  *
+@@ -242,8 +243,11 @@ static mlt_slices mlt_slices_init(int threads, int policy, int priority)
+             g_worker_attr(&tattr);
+         int made = 0;
+         for (i = 0; i < ctx->count; i++)
+-            if (!pthread_create(&ctx->threads[made], &tattr, mlt_slices_worker, ctx))
++            if (!pthread_create(&ctx->threads[made], &tattr, mlt_slices_worker, ctx)) {
++                if (g_worker_made)
++                    g_worker_made(&ctx->threads[made]);
+                 made++;
++            }
+         pthread_attr_destroy(&tattr);
+         ctx->count = made + 1;
+         return ctx;
+@@ -470,6 +474,23 @@ void mlt_slices_set_workers(int count, void (*attr)(void *attr))
+     pthread_mutex_unlock(&g_lock);
+ }
+ 
++/** Something to do with each worker thread mlt_slices_set_workers makes.
++ *
++ * \p made is called on the thread that makes the pool, just after each
++ * worker is made, with its pthread_t *: to name it, or set its priority,
++ * say. Set it before mlt_slices_set_workers; NULL for nothing.
++ *
++ * \public \memberof mlt_slices_s
++ * \param made called with each worker's pthread_t *, or NULL
++ */
++
++void mlt_slices_set_worker_made(void (*made)(void *thread))
++{
++    pthread_mutex_lock(&g_lock);
++    g_worker_made = made;
++    pthread_mutex_unlock(&g_lock);
++}
++
+ /** Get a global shared sliced threading context.
+  *
+  * There are separate contexts for each scheduling policy.
+diff --git a/src/framework/mlt_slices.h b/src/framework/mlt_slices.h
+index 4b418ac..aac7fc6 100644
+--- a/src/framework/mlt_slices.h
++++ b/src/framework/mlt_slices.h
+@@ -40,6 +40,7 @@ typedef int (*mlt_slices_proc)(int id, int idx, int jobs, void *cookie);
+ MLT_EXPORT int mlt_threads_disabled(void);
+ 
+ MLT_EXPORT void mlt_slices_set_workers(int count, void (*attr)(void *attr));
++MLT_EXPORT void mlt_slices_set_worker_made(void (*made)(void *thread));
+ 
+ MLT_EXPORT int mlt_slices_count_normal();
+ 
+-- 
+2.43.0
+

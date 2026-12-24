@@ -36,11 +36,15 @@ the RISC OS behaviour is an option, off by default.
 | 0025 avformat: mkv_index, a guess that finds nothing | A guess where no cluster is found within LOOK bytes is taken as the top of the range, and the next guess is half way back to the last known place (while more than two LOOKs are left), instead of giving up. | Reel had the same fix (riscos-ffmpeg afe3ef1, Ralph's issue #3): a 6.6 GB rip on a share that reads only to 2 GB gave up at the first guess past 2 GB, and the demuxer then read from the start. project_test's long-tail.mkv (long-void.mkv with as much again of zeros after it) shows it: a seek read 20 MB before, under 14 MB with it |
 | 0026 framework: slice threads without MLT's other threads | `mlt_slices_set_workers(count, attr)`: with `MLT_NO_THREADS`, slices get `count` worker threads made with an attribute the program sets up, the caller taking jobs as well; 0 runs them on the caller again (a pool made before is ended, its threads joined, as at MLT's clean-up). swscale's own threads stay at 1 while MLT's threads are off. | ReelEdit's `mwc.c` gives MLT's slices MWC's other cores (`pthread_attr_setmwc_np`). Without MWC it doesn't call it, so slices run on the caller: still one core, as 0002 made it |
 | 0027 core, avformat: yuv420p paths in slices | `composite_yuv420p`, `dissolve_yuv420p`, `luma_composite_yuv420p` and `mlt_fast_scale_plane`'s bilinear pass run as slices of rows (a job per 16 rows at most, one a thread), each with buffers of its own made before any row changes. | With 0026's workers they use MWC's cores. On one thread there is one job, the whole picture, as before. project_test's `slices()` gets the same pictures to the bit with 3 workers as with none |
+| 0028 framework: a call for each slice worker made | `mlt_slices_set_worker_made(made)`: `made` is called with each worker's `pthread_t *` just after `mlt_slices_set_workers`' pool makes it (NULL: nothing). | ReelEdit's `mwc.c` names its workers "MLT slices" for !Cores (`pthread_setname_np`) and, with MWC level 16's priorities, raises them to +4 (`pthread_setschedparam`): an attribute can't do either before UnixLib counts the program as using MWC |
 
 ## UnixLib
 
-From 0.3-test91 ReelEdit is built with riscos-crossdev 1.18, whose
-toolchain has riscos-unixlib 5.0.3.16 (released). 0.3-test89 and test90
+From 0.3-test92 ReelEdit is built with riscos-crossdev 1.19, whose
+toolchain has riscos-unixlib 5.0.3.17 (released: poll and select on worker
+cores, sigsuspend, and `pthread_setname_np`, which names the slice workers).
+0.3-test91 and 0.3 Beta 4 used crossdev 1.18 with UnixLib 5.0.3.16.
+0.3-test89 and test90
 used crossdev 1.17 with UnixLib 5.0.3.15, which can lose a thread's
 registers when it carries on after a SIGSEGV/SIGILL handler (ReelEdit sets
 none, but its threads now run beside core 0's); 0.3-test86 to test88
