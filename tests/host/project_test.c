@@ -1970,17 +1970,60 @@ static void band_pictures(uint32_t *out, unsigned *shared)
     free(d);
 }
 
-static void bands(void)
+/* The moves (moves.c) at frames into the transition: push, push reversed, slide, zoom, dips to black and white */
+static void move_pictures(const char *a, const char *b, uint32_t *hash)
+{
+    re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
+    for (int k = 0; k < 6; k++) {
+        re_project *p = re_project_new();
+        re_project_add(p, a, -1);
+        re_project_add(p, b, -1);
+        int d = re_project_dissolve(p, 0, 20, 1);
+        re_item m;
+        re_project_item(p, d, &m);
+        re_wipe w = {RE_WIPE_PUSH + (k ? k - 1 : 0), 0, k == 1};
+        re_project_set_wipe(p, d, &w);
+        re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
+        int f = m.start + (k == 3 ? 13 : 7); /* (the zoom past half way: b over a) */
+        hash[k] = 0;
+        if (e) {
+            re_engine_seek(e, f);
+            re_engine_poll(e);
+            hash[k] = shown_pos == f ? shown_hash : 0;
+            re_engine_close(e);
+        }
+        re_project_close(p);
+    }
+}
+
+static void bands(const char *a, const char *b)
 {
     static const uint32_t beta4[7] = {0xd8419855u, 0x1e2cef77u, 0x05e2e9d5u, 0x3411418fu,
                                       0x4d8e5d5au, 0xc01d92edu, 0xa1375c49u};
     uint32_t one[7], many[7];
     unsigned alone[7], shared[7], none = 0;
+    uint32_t moves1[6], moves4[6];
     mlt_slices_set_workers(0, NULL);
     band_pictures(one, alone);
+    move_pictures(a, b, moves1);
     mlt_slices_set_workers(3, NULL);
     band_pictures(many, shared);
+    unsigned m0 = re_slices_shared();
+    move_pictures(a, b, moves4);
+    unsigned moved = re_slices_shared() - m0;
     mlt_slices_set_workers(0, NULL);
+    /* (each move its own picture, the same in bands as alone, each shared once; as Beta 4's here, but the
+       hashes go by the host's FFmpeg's test pictures, so they're not kept) */
+    int moves_same = 1;
+    for (int i = 0; i < 6; i++) {
+        moves_same &= moves1[i] && moves1[i] == moves4[i];
+        for (int j = 0; j < i; j++)
+            moves_same &= moves1[i] != moves1[j];
+    }
+    CHECK(moves_same && moved == 6, "bands: moves the same %d, shared %u", moves_same, moved);
+    if (!moves_same)
+        for (int i = 0; i < 6; i++)
+            printf("  move %d: %08x alone, %08x in bands\n", i, moves1[i], moves4[i]);
     int ok = 1;
     for (int i = 0; i < 7; i++) {
         ok &= one[i] == beta4[i] && many[i] == beta4[i];
@@ -5200,9 +5243,10 @@ static void odd_heights(mlt_profile prof, const char *video)
 
 int main(int argc, char **argv)
 {
-    if (argc != 16) {
+    if (argc != 18) {
         fprintf(stderr, "usage: project_test a.mp4 b.mp4 numbered.mp4 out.mlt numbered.m2v four3-709.mp4 big.mp4 "
-                        "wide-dvd.mp4 numbered-snd.mp4 full.png logo.png pic.jpg ramp.png green.mp4 quiet.wav\n");
+                        "wide-dvd.mp4 numbered-snd.mp4 full.png logo.png pic.jpg ramp.png green.mp4 quiet.wav "
+                        "pattern.mp4 pattern2.mp4\n");
         return 2;
     }
     const char *a = argv[1], *b = argv[2], *n = argv[3], *out = argv[4];
@@ -5462,7 +5506,7 @@ int main(int argc, char **argv)
     freezes(n, argv[12], out);
     wipes(a, b, out);
     slices(a, b, argv[7]);
-    bands();
+    bands(argv[16], argv[17]);
     extras(a, b, argv[14], argv[15], out);
     keyframes(a, argv[11], out);
     export(a, argv[9], out, "export-test.mp4");

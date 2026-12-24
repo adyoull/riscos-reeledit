@@ -47,6 +47,8 @@ mk -i "$O/numbered.mp4" -c:v mpeg2video -q:v 2 -f mpeg2video "$O/numbered.m2v"
 # (other sizes and shapes: 4:3 in BT.709, and bigger than the overlay takes)
 mk -f lavfi -i color=c=green:s=480x360:r=25:d=3 -c:v libx264 -bf 0 -pix_fmt yuv420p -colorspace bt709 \
   -color_primaries bt709 -color_trc bt709 "$O/four3-709.mp4"
+mk -f lavfi -i testsrc=s=320x180:r=25:d=3 -c:v libx264 -qp 0 -bf 0 -pix_fmt yuv420p "$O/pattern.mp4"
+mk -f lavfi -i testsrc2=s=320x180:r=25:d=3 -c:v libx264 -qp 0 -bf 0 -pix_fmt yuv420p "$O/pattern2.mp4"
 mk -f lavfi -i color=c=yellow:s=2560x1440:r=25:d=1 -c:v libx264 -bf 0 -pix_fmt yuv420p "$O/big.mp4"
 # (pictures: as big as a.mp4, its left half see-through and its right white; a white logo; a JPEG)
 mk -f lavfi -i "color=c=white:s=320x180,format=rgba,geq=r='255':g='255':b='255':a='if(lt(X,160),0,255)'" -frames:v 1 "$O/full.png"
@@ -124,7 +126,7 @@ echo "== engine_test"
 "$O/engine_test" project.mlt || bad=1
 echo "== project_test"
 "$O/project_test" a.mp4 b.mp4 numbered.mp4 project_test.mlt numbered.m2v four3-709.mp4 big.mp4 wide-dvd.mp4 numbered-snd.mp4 \
-  full.png logo.png pic.jpg ramp.png green.mp4 quiet.wav 2>&1 | grep -v "^\[" || bad=1
+  full.png logo.png pic.jpg ramp.png green.mp4 quiet.wav pattern.mp4 pattern2.mp4 2>&1 | grep -v "^\[" || bad=1
 echo "== editor_test"
 env -u SCREENS "$O/editor_test" numbered-snd.mp4 numbered.mp4 numbered.m2v big.mp4 2>&1 | grep -v "^\[" || bad=1
 # (screenshots, when asked for: SCREENS=dir tests/host/run.sh; PNGs of the editor at points in the script)
