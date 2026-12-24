@@ -9,10 +9,64 @@
  */
 #include "scale.h"
 #include "neon.h"
+#include "slices.h"
 
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+
+struct scale_rows
+{
+    const uint8_t *src;
+    int sh, sstride, dstride, x0, y0, n, lo, span;
+    uint8_t *dst;
+    const int32_t *xi;
+    const uint16_t *xw;
+    double oy, fy;
+    size_t row_size; /* (a band's mixed row: sw + 16) */
+};
+
+/* (rows y0 + first .. y0 + first + count - 1 of the destination: bands of them, slices.h, each with a mixed row
+   of its own) */
+static void scale_rows(void *ctx, int first, int count)
+{
+    const struct scale_rows *c = ctx;
+    uint8_t *row = malloc(c->row_size);
+    if (!row)
+        return;
+    const uint8_t *src = c->src;
+    int sh = c->sh, sstride = c->sstride, lo = c->lo, span = c->span, n = c->n;
+    for (int y = c->y0 + first; y < c->y0 + first + count; y++) {
+        double sy = (y + 0.5 - c->oy) * c->fy - 0.5;
+        if (sy < 0)
+            sy = 0;
+        if (sy > sh - 1)
+            sy = sh - 1;
+        int iy = (int) sy, w = (int) lround((sy - iy) * 256);
+        if (w == 256) {
+            iy++;
+            w = 0;
+        }
+        if (iy >= sh - 1) {
+            iy = sh - 1;
+            w = 0;
+        }
+        const uint8_t *a = src + (size_t) iy * sstride + lo, *b = w ? a + sstride : a;
+        if (!w)
+            memcpy(row, a, span);
+        else if (!re_neon_mix(a, b, row, span, w))
+            for (int x = 0; x < span; x++)
+                row[x] = (uint8_t) ((a[x] * (256 - w) + b[x] * w + 128) >> 8);
+        row[span] = row[span - 1]; /* (one past: read with a weight of 0) */
+        uint8_t *out = c->dst + (size_t) y * c->dstride + c->x0;
+        const int32_t *xi = c->xi;
+        const uint16_t *xw = c->xw;
+        if (!re_neon_row(row, xi, xw, out, n))
+            for (int i = 0; i < n; i++)
+                out[i] = (uint8_t) ((row[xi[i]] * (256 - xw[i]) + row[xi[i] + 1] * xw[i] + 128) >> 8);
+    }
+    free(row);
+}
 
 int re_scale_plane(const uint8_t *src, int sw, int sh, int sstride, uint8_t *dst, int dstride, int x0, int y0,
                    int x1, int y1, double ox, double oy, double fx, double fy)
@@ -22,7 +76,7 @@ int re_scale_plane(const uint8_t *src, int sw, int sh, int sstride, uint8_t *dst
         return 0;
     int32_t *xi = malloc(sizeof(int32_t) * n);
     uint16_t *xw = malloc(sizeof(uint16_t) * n);
-    uint8_t *row = malloc((size_t) sw + 16);
+    uint8_t *row = malloc((size_t) sw + 16); /* (a test that the bands' rows can be had: freed before them) */
     if (!xi || !xw || !row) {
         free(xi);
         free(xw);
@@ -56,36 +110,11 @@ int re_scale_plane(const uint8_t *src, int sw, int sh, int sstride, uint8_t *dst
     for (int i = 0; i < n; i++) /* (indices into the mixed row, which starts at lo) */
         xi[i] -= lo;
     int span = hi - lo + 1;
-    for (int y = y0; y < y1; y++) {
-        double sy = (y + 0.5 - oy) * fy - 0.5;
-        if (sy < 0)
-            sy = 0;
-        if (sy > sh - 1)
-            sy = sh - 1;
-        int iy = (int) sy, w = (int) lround((sy - iy) * 256);
-        if (w == 256) {
-            iy++;
-            w = 0;
-        }
-        if (iy >= sh - 1) {
-            iy = sh - 1;
-            w = 0;
-        }
-        const uint8_t *a = src + (size_t) iy * sstride + lo, *b = w ? a + sstride : a;
-        if (!w)
-            memcpy(row, a, span);
-        else if (!re_neon_mix(a, b, row, span, w))
-            for (int x = 0; x < span; x++)
-                row[x] = (uint8_t) ((a[x] * (256 - w) + b[x] * w + 128) >> 8);
-        row[span] = row[span - 1]; /* (one past: read with a weight of 0) */
-        uint8_t *out = dst + (size_t) y * dstride + x0;
-        if (!re_neon_row(row, xi, xw, out, n))
-            for (int i = 0; i < n; i++)
-                out[i] = (uint8_t) ((row[xi[i]] * (256 - xw[i]) + row[xi[i] + 1] * xw[i] + 128) >> 8);
-    }
+    free(row);
+    struct scale_rows c = {src, sh, sstride, dstride, x0, y0, n, lo, span, dst, xi, xw, oy, fy, (size_t) sw + 16};
+    re_slices(y1 - y0, scale_rows, &c);
     free(xi);
     free(xw);
-    free(row);
     return 0;
 }
 

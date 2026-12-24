@@ -164,6 +164,72 @@ static void blur_half(uint8_t *p, int w, int h, int r, int passes)
     free(small), free(sums), free(x0);
 }
 
+static int clampi(int v, int lo, int hi);
+
+/* The other effects' bands (slices.h): rows of each plane */
+struct fx_rows
+{
+    uint8_t *y, *u, *v;
+    const uint8_t *soft;
+    int w, h, cw, ch, a;
+    const int *dx, *dy;
+    const uint16_t *f;
+};
+
+static void sharpen_rows(void *ctx, int j0, int n)
+{
+    const struct fx_rows *c = ctx;
+    for (size_t i = (size_t) j0 * c->w; i < (size_t) (j0 + n) * c->w; i++)
+        c->y[i] = (uint8_t) clampi(c->y[i] + (((c->y[i] - c->soft[i]) * c->a) >> 8), 16, 235);
+}
+
+/* (luma rows j0 .. j0 + n - 1, and the chroma rows of the even ones among them) */
+static void vignette_rows(void *ctx, int j0, int n)
+{
+    const struct fx_rows *c = ctx;
+    const int *dx = c->dx, *dy = c->dy;
+    const uint16_t *f = c->f;
+    int w = c->w, h = c->h, cw = c->cw;
+    for (int j = j0; j < j0 + n; j++) {
+        uint8_t *row = c->y + (size_t) j * w;
+        for (int i = 0; i < w; i++) {
+            int d = dx[i] + dy[j];
+            row[i] = (uint8_t) (16 + (((row[i] - 16) * f[d > 1024 ? 1024 : d]) >> 8));
+        }
+        if (j & 1 || j / 2 >= c->ch)
+            continue;
+        int cj = j / 2;
+        for (int i = 0; i < cw; i++) {
+            int d = dx[i * 2 < w ? i * 2 : w - 1] + dy[cj * 2 < h ? cj * 2 : h - 1];
+            int k = f[d > 1024 ? 1024 : d];
+            size_t at = (size_t) cj * cw + i;
+            c->u[at] = (uint8_t) (128 + (((c->u[at] - 128) * k) >> 8));
+            c->v[at] = (uint8_t) (128 + (((c->v[at] - 128) * k) >> 8));
+        }
+    }
+}
+
+static void mirror_row(uint8_t *row, int w)
+{
+    for (int a = 0, b = w - 1; a < b; a++, b--) {
+        uint8_t t = row[a];
+        row[a] = row[b];
+        row[b] = t;
+    }
+}
+
+static void mirror_rows(void *ctx, int j0, int n)
+{
+    const struct fx_rows *c = ctx;
+    for (int j = j0; j < j0 + n; j++) {
+        mirror_row(c->y + (size_t) j * c->w, c->w);
+        if (j & 1 || j / 2 >= c->ch)
+            continue;
+        mirror_row(c->u + (size_t) (j / 2) * c->cw, c->cw);
+        mirror_row(c->v + (size_t) (j / 2) * c->cw, c->cw);
+    }
+}
+
 static int clampi(int v, int lo, int hi)
 {
     return v < lo ? lo : v > hi ? hi : v;
@@ -191,9 +257,8 @@ void re_fx_apply(int kind, uint8_t *p, int w, int h, double amount)
         memcpy(soft, y, (size_t) w * h);
         blur_plane(soft, soft + (size_t) w * h, sums, w, h, 1, 1);
         free(sums);
-        int a = (int) (amount * 256);
-        for (size_t i = 0; i < (size_t) w * h; i++)
-            y[i] = (uint8_t) clampi(y[i] + (((y[i] - soft[i]) * a) >> 8), 16, 235);
+        struct fx_rows c = {.y = y, .soft = soft, .w = w, .h = h, .a = (int) (amount * 256)};
+        re_slices(h, sharpen_rows, &c);
         free(soft);
     } else if (kind == RE_FX_VIGNETTE) {
         /* d2: the distance from the middle squared, 1 at the corners, in 1/1024s */
@@ -214,35 +279,12 @@ void re_fx_apply(int kind, uint8_t *p, int w, int h, double amount)
             double k = 1 - 0.65 * amount * t * t * (3 - 2 * t);
             f[d] = (uint16_t) (256 * (k < 0 ? 0 : k) + 0.5);
         }
-        for (int j = 0; j < h; j++) {
-            uint8_t *row = y + (size_t) j * w;
-            for (int i = 0; i < w; i++) {
-                int d = dx[i] + dy[j];
-                row[i] = (uint8_t) (16 + (((row[i] - 16) * f[d > 1024 ? 1024 : d]) >> 8));
-            }
-        }
-        for (int j = 0; j < ch; j++) {
-            for (int i = 0; i < cw; i++) {
-                int d = dx[i * 2 < w ? i * 2 : w - 1] + dy[j * 2 < h ? j * 2 : h - 1];
-                int k = f[d > 1024 ? 1024 : d];
-                size_t at = (size_t) j * cw + i;
-                u[at] = (uint8_t) (128 + (((u[at] - 128) * k) >> 8));
-                v[at] = (uint8_t) (128 + (((v[at] - 128) * k) >> 8));
-            }
-        }
+        struct fx_rows c = {y, u, v, NULL, w, h, cw, ch, 0, dx, dy, f};
+        re_slices(h, vignette_rows, &c);
         free(dx);
     } else if (kind == RE_FX_MIRROR) {
-        uint8_t *planes[3] = {y, u, v};
-        int ws[3] = {w, cw, cw}, hs[3] = {h, ch, ch};
-        for (int k = 0; k < 3; k++)
-            for (int j = 0; j < hs[k]; j++) {
-                uint8_t *row = planes[k] + (size_t) j * ws[k];
-                for (int a = 0, b = ws[k] - 1; a < b; a++, b--) {
-                    uint8_t t = row[a];
-                    row[a] = row[b];
-                    row[b] = t;
-                }
-            }
+        struct fx_rows c = {.y = y, .u = u, .v = v, .w = w, .h = h, .cw = cw, .ch = ch};
+        re_slices(h, mirror_rows, &c);
     } else if (kind == RE_FX_BORDER) {
         int b = (int) (h / 30.0 * amount + 0.5) & ~1;
         b = b < 2 ? 2 : b;

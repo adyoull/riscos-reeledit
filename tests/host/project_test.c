@@ -1926,6 +1926,78 @@ static void slice_pictures(const char *a, const char *b, const char *big, unsign
         re_engine_close(e);
 }
 
+/* The effects and the scaler in bands (slices.h): the same pictures with 3 MLT workers as on this thread alone, and
+   as Beta 4 made them (its fx.c and scale.c, on one thread: the hashes) */
+static uint32_t fnv32(const uint8_t *p, size_t n)
+{
+    uint32_t h = 2166136261u;
+    while (n--)
+        h = (h ^ *p++) * 16777619u;
+    return h;
+}
+
+static void noise_picture(uint8_t *p, int w, int h)
+{
+    uint32_t s = 12345;
+    for (int i = 0; i < w * h * 3 / 2; i++) {
+        s = s * 1103515245u + 12345;
+        p[i] = (uint8_t) (16 + (s >> 16) % 220);
+    }
+}
+
+static void band_pictures(uint32_t *out, unsigned *shared)
+{
+    int W = 200, H = 134; /* (bands of 16 rows or more: uneven; the half height odd) */
+    uint8_t *p = malloc(W * H * 3 / 2), *d = malloc(480 * 300);
+    for (int k = RE_FX_BLUR; k <= RE_FX_BORDER; k++) {
+        noise_picture(p, W, H);
+        unsigned s = re_slices_shared();
+        re_fx_apply(k, p, W, H, 0.7);
+        out[k] = fnv32(p, W * H * 3 / 2);
+        shared[k] = re_slices_shared() - s;
+    }
+    noise_picture(p, W, H);
+    memset(d, 0, 480 * 300);
+    unsigned s = re_slices_shared();
+    re_scale_plane(p, W, H, W, d, 480, 7, 3, 470, 290, 5.5, 2.25, 0.41, 0.45);
+    out[5] = fnv32(d, 480 * 300);
+    shared[5] = re_slices_shared() - s;
+    s = re_slices_shared();
+    re_scale_plane(p, W, H, W, d, 480, 0, 0, 90, 60, 0, 0, 2.2, 2.2);
+    out[6] = fnv32(d, 480 * 300);
+    shared[6] = re_slices_shared() - s;
+    free(p);
+    free(d);
+}
+
+static void bands(void)
+{
+    static const uint32_t beta4[7] = {0xd8419855u, 0x1e2cef77u, 0x05e2e9d5u, 0x3411418fu,
+                                      0x4d8e5d5au, 0xc01d92edu, 0xa1375c49u};
+    uint32_t one[7], many[7];
+    unsigned alone[7], shared[7], none = 0;
+    mlt_slices_set_workers(0, NULL);
+    band_pictures(one, alone);
+    mlt_slices_set_workers(3, NULL);
+    band_pictures(many, shared);
+    mlt_slices_set_workers(0, NULL);
+    int ok = 1;
+    for (int i = 0; i < 7; i++) {
+        ok &= one[i] == beta4[i] && many[i] == beta4[i];
+        if (one[i] != beta4[i] || many[i] != beta4[i])
+            printf("  picture %d: %08x alone, %08x in bands, %08x in Beta 4\n", i, one[i], many[i], beta4[i]);
+    }
+    for (int i = 0; i < 7; i++)
+        none += alone[i];
+    /* (with workers, shared out: sharpen (its soft copy's blur twice, then its sum), vignette, mirror once each, the scaler each time (both 60 rows or more);
+       border's not banded) */
+    int each = shared[1] == 3 && shared[2] == 1 && shared[3] == 1 && shared[4] == 0 && shared[5] == 1 && shared[6] == 1;
+    CHECK(ok && !none && shared[0] > 0 && each,
+          "bands: as Beta 4 %d; shared %u alone; with workers: blur %u, sharpen %u, vignette %u, mirror %u, border %u, "
+          "scaled %u %u",
+          ok, none, shared[0], shared[1], shared[2], shared[3], shared[4], shared[5], shared[6]);
+}
+
 static void slices(const char *a, const char *b, const char *big)
 {
     unsigned one[24], many[24];
@@ -5390,6 +5462,7 @@ int main(int argc, char **argv)
     freezes(n, argv[12], out);
     wipes(a, b, out);
     slices(a, b, argv[7]);
+    bands();
     extras(a, b, argv[14], argv[15], out);
     keyframes(a, argv[11], out);
     export(a, argv[9], out, "export-test.mp4");
