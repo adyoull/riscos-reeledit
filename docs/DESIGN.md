@@ -318,6 +318,19 @@ in an export, render or proxy (libx264 above all: 42–60 s for a minute of
   which ("MLT's slices ran on 3 of MWC's cores, a step above normal").
   libx264's and FFmpeg's own threads are made inside `avcodec_open2`, and
   ReelEdit never gets their handles, so they keep no name and priority 0.
+- **Measured** (Pi 4, MWC 1.18, 0.3-test92; a 55 s project of the test clip
+  in four quarters, sharpened, vignetted, sketched and mirrored, with a
+  push, a zoom and a dip to black between them):
+  - Playing (bench, 800 pictures at 640x360): 3.4 ms a picture (usually
+    2.5) both times, against 3.9 (usually 3.0) for test90's code and 4.4
+    (usually 3.9) with `ReelEdit$MWC 0`.
+  - Exporting with libx264: 19.1 and 19.0 s, against 20.2 and 19.4 s for
+    Beta 4, and 42.5 s (Beta 4: 42.9 s) with `ReelEdit$MWC 0`; the encoder
+    is most of the time. The slices at normal priority
+    (`ReelEdit$MWCPriority 0`): 19.1 and 19.6 s, so the +4 made no
+    difference that shows. The MP4s are the same to the byte with and
+    without the priority and with Beta 4 (and, with `ReelEdit$MWC 0`, test92
+    and Beta 4 the same as each other).
 - **Tested** (project_test `bands()`): sharpen, vignette, mirror, border,
   the blur and two scalings of a noise picture are the same as Beta 4's
   code made them (fixed hashes), alone and with 3 workers; the six moves,
