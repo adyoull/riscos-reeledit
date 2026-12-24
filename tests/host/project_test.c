@@ -1970,21 +1970,36 @@ static void band_pictures(uint32_t *out, unsigned *shared)
     free(d);
 }
 
-/* The moves (moves.c) at frames into the transition: push, push reversed, slide, zoom, dips to black and white */
-static void move_pictures(const char *a, const char *b, uint32_t *hash)
+/* The moves (moves.c) at frames into the transition: push, push reversed, slide, zoom, dips to black and white;
+   then (6) Sketch (looks.c's charcoal) on a, and (7) b over a, keyed (chroma.c) */
+static void move_pictures(const char *a, const char *b, uint32_t *hash, unsigned *shared)
 {
     re_engine_io io = {show, NULL, clk, NULL, 48000, 2, NULL};
-    for (int k = 0; k < 6; k++) {
+    for (int k = 0; k < 8; k++) {
         re_project *p = re_project_new();
         re_project_add(p, a, -1);
         re_project_add(p, b, -1);
         int d = re_project_dissolve(p, 0, 20, 1);
         re_item m;
         re_project_item(p, d, &m);
-        re_wipe w = {RE_WIPE_PUSH + (k ? k - 1 : 0), 0, k == 1};
-        re_project_set_wipe(p, d, &w);
-        re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
         int f = m.start + (k == 3 ? 13 : 7); /* (the zoom past half way: b over a) */
+        if (k < 6) {
+            re_wipe w = {RE_WIPE_PUSH + (k ? k - 1 : 0), 0, k == 1};
+            re_project_set_wipe(p, d, &w);
+        } else if (k == 6) {
+            re_project_set_effect(p, 0, 2);
+            f = 4;
+        } else {
+            int o = re_project_overlay_add(p, b, 0, 20);
+            re_key key = {1, 40};
+            if (o >= 0) { /* (the whole frame: rows enough for bands) */
+                re_project_overlay_set(p, o, -1, 100, -1);
+                re_project_overlay_set_key(p, o, &key);
+            }
+            f = 4;
+        }
+        unsigned s = re_slices_shared();
+        re_engine *e = re_engine_open_producer(re_project_profile(p), re_project_producer(p), 1, &io);
         hash[k] = 0;
         if (e) {
             re_engine_seek(e, f);
@@ -1992,6 +2007,7 @@ static void move_pictures(const char *a, const char *b, uint32_t *hash)
             hash[k] = shown_pos == f ? shown_hash : 0;
             re_engine_close(e);
         }
+        shared[k] = re_slices_shared() - s;
         re_project_close(p);
     }
 }
@@ -2002,28 +2018,30 @@ static void bands(const char *a, const char *b)
                                       0x4d8e5d5au, 0xc01d92edu, 0xa1375c49u};
     uint32_t one[7], many[7];
     unsigned alone[7], shared[7], none = 0;
-    uint32_t moves1[6], moves4[6];
+    uint32_t moves1[8], moves4[8];
+    unsigned moved1[8], moved[8];
     mlt_slices_set_workers(0, NULL);
     band_pictures(one, alone);
-    move_pictures(a, b, moves1);
+    move_pictures(a, b, moves1, moved1);
     mlt_slices_set_workers(3, NULL);
     band_pictures(many, shared);
-    unsigned m0 = re_slices_shared();
-    move_pictures(a, b, moves4);
-    unsigned moved = re_slices_shared() - m0;
+    move_pictures(a, b, moves4, moved);
     mlt_slices_set_workers(0, NULL);
-    /* (each move its own picture, the same in bands as alone, each shared once; as Beta 4's here, but the
+    /* (each its own picture, the same in bands as alone, each shared once (none alone); as Beta 4's here, but the
        hashes go by the host's FFmpeg's test pictures, so they're not kept) */
     int moves_same = 1;
-    for (int i = 0; i < 6; i++) {
-        moves_same &= moves1[i] && moves1[i] == moves4[i];
+    for (int i = 0; i < 8; i++) {
+        moves_same &= moves1[i] && moves1[i] == moves4[i] && !moved1[i];
         for (int j = 0; j < i; j++)
             moves_same &= moves1[i] != moves1[j];
     }
-    CHECK(moves_same && moved == 6, "bands: moves the same %d, shared %u", moves_same, moved);
+    for (int i = 0; i < 8; i++)
+        moves_same &= moved[i] == 1;
+    CHECK(moves_same, "bands: the moves, Sketch and the key the same alone and in bands, shared once each");
     if (!moves_same)
-        for (int i = 0; i < 6; i++)
-            printf("  move %d: %08x alone, %08x in bands\n", i, moves1[i], moves4[i]);
+        for (int i = 0; i < 8; i++)
+            printf("  move %d: %08x alone, %08x in bands, shared %u then %u\n", i, moves1[i], moves4[i], moved1[i],
+                   moved[i]);
     int ok = 1;
     for (int i = 0; i < 7; i++) {
         ok &= one[i] == beta4[i] && many[i] == beta4[i];

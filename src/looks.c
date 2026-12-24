@@ -17,6 +17,7 @@
  */
 #include "project.h"
 #include "neon.h"
+#include "slices.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -88,14 +89,26 @@ static uint8_t *charcoal_table(const charcoal_settings *c, int *lut_n, uint8_t *
 
 /* A plane of luma (step: from a pixel to the next one along, 1 in yuv420p, 2 in yuv422; pitch: from a row to
    the next) made a charcoal drawing, into out (the same layout) */
-static void charcoal_luma(const charcoal_settings *c, const uint8_t *in, uint8_t *out, int w, int h, int step,
-                          int pitch)
+struct charcoal_rows
 {
-    int xs = c->x_scatter, ys = c->y_scatter, edge = c->max_luma, lut_n = 0;
-    uint8_t sat = 0, *lut = charcoal_table(c, &lut_n, &sat);
+    const charcoal_settings *c;
+    const uint8_t *in;
+    uint8_t *out, *lut, sat;
+    int w, h, step, pitch, lut_n;
+};
+
+/* Rows y0 .. y0 + rows - 1 (slices.h: a band; each reads the rows around it, writes only its own in out) */
+static void charcoal_rows(void *ctx, int y0, int rows)
+{
+    const struct charcoal_rows *r = ctx;
+    const charcoal_settings *c = r->c;
+    const uint8_t *in = r->in;
+    uint8_t *out = r->out, *lut = r->lut, sat = r->sat;
+    int w = r->w, h = r->h, step = r->step, pitch = r->pitch, lut_n = r->lut_n;
+    int xs = c->x_scatter, ys = c->y_scatter, edge = c->max_luma;
     int whole = lut && lut_n < 65536; /* (every q past the table saturates) */
 #define Y(x, y) ((x) < 0 || (x) >= w || (y) < 0 || (y) >= h ? edge : in[(y) * pitch + (x) * step])
-    for (int y = 0; y < h; y++) {
+    for (int y = y0; y < y0 + rows; y++) {
         int inside = y - ys >= 0 && y + ys < h;
         for (int x = 0; x < w; x++) {
             if (inside && x == xs && whole && x < w - xs) { /* (the middle of a row: no edges to check) */
@@ -121,7 +134,15 @@ static void charcoal_luma(const charcoal_settings *c, const uint8_t *in, uint8_t
         }
     }
 #undef Y
-    free(lut);
+}
+
+static void charcoal_luma(const charcoal_settings *c, const uint8_t *in, uint8_t *out, int w, int h, int step,
+                          int pitch)
+{
+    struct charcoal_rows r = {c, in, out, NULL, 0, w, h, step, pitch, 0};
+    r.lut = charcoal_table(c, &r.lut_n, &r.sat);
+    re_slices(h, charcoal_rows, &r);
+    free(r.lut);
 }
 
 static int get_image(mlt_frame frame, uint8_t **image, mlt_image_format *format, int *width, int *height,

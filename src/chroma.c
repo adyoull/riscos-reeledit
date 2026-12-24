@@ -16,6 +16,7 @@
  */
 #include "project.h"
 #include "neon.h"
+#include "slices.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +41,29 @@ static int in_range(int x, int c, int var)
     return x >= c - var && x <= c + var;
 }
 
+/* yuv420p: chroma rows y0 .. y0 + n - 1 compared, the two alpha rows under each keyed (slices.h: a band) */
+struct key_rows
+{
+    const uint8_t *u, *v;
+    uint8_t *a;
+    int w, ku, kv, var;
+};
+
+static void key_rows(void *ctx, int y0, int n)
+{
+    const struct key_rows *k = ctx;
+    int cw = k->w / 2;
+    for (int cy = y0; cy < y0 + n; cy++) {
+        const uint8_t *ur = k->u + (size_t) cy * cw, *vr = k->v + (size_t) cy * cw;
+        uint8_t *a0 = k->a + (size_t) cy * 2 * k->w, *a1 = a0 + k->w;
+        if (re_neon_key(ur, vr, a0, a1, cw, k->ku, k->kv, k->var))
+            continue;
+        for (int i = 0; i < cw; i++)
+            if (in_range(ur[i], k->ku, k->var) && in_range(vr[i], k->kv, k->var))
+                a0[2 * i] = a0[2 * i + 1] = a1[2 * i] = a1[2 * i + 1] = 0;
+    }
+}
+
 static int get_image(mlt_frame frame, uint8_t **image, mlt_image_format *format, int *width, int *height,
                      int writable)
 {
@@ -62,15 +86,8 @@ static int get_image(mlt_frame frame, uint8_t **image, mlt_image_format *format,
         return 0;
     if (*format == mlt_image_yuv420p) {
         const uint8_t *u = *image + w * h, *v = u + (w / 2) * (h / 2);
-        for (int y = 0; y + 1 < h; y += 2) {
-            const uint8_t *ur = u + (y / 2) * (w / 2), *vr = v + (y / 2) * (w / 2);
-            uint8_t *a0 = a + y * w, *a1 = a0 + w;
-            if (re_neon_key(ur, vr, a0, a1, w / 2, ku, kv, var))
-                continue;
-            for (int i = 0; i < w / 2; i++)
-                if (in_range(ur[i], ku, var) && in_range(vr[i], kv, var))
-                    a0[2 * i] = a0[2 * i + 1] = a1[2 * i] = a1[2 * i + 1] = 0;
-        }
+        struct key_rows k = {u, v, a, w, ku, kv, var};
+        re_slices(h / 2, key_rows, &k); /* (y + 1 < h for each pair: h / 2 of them) */
     } else if (*format == mlt_image_yuv422) { /* (as plus's) */
         const uint8_t *p = *image;
         for (int i = 0; i < w * h / 2; i++, p += 4) {
